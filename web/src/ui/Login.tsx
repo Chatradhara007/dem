@@ -1,24 +1,25 @@
 import { useState, type FormEvent } from "react";
 import type { Backend } from "../services";
 import { friendlyError } from "../services/errors";
+import { Icon } from "./icons";
 
 const DEMO = [
-  { label: "Anya — family contributor", email: "anya@anchor-demo.test" },
-  { label: "Rama — diarist", email: "rama@anchor-demo.test" },
+  { name: "Rama", role: "The person keeping the diary", email: "rama@anchor-demo.test", photo: "" },
+  { name: "Anya", role: "Family — granddaughter", email: "anya@anchor-demo.test", photo: "/photos/anya.svg" },
 ];
 
-export default function Login({ backend }: { backend: Backend }) {
+export default function Login({ backend, warning }: { backend: Backend; warning?: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit(e?: FormEvent, override?: string) {
+    e?.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await backend.auth.signIn(email, password);
+      await backend.auth.signIn(override ?? email, password);
     } catch (err) {
       const code = (err as { code?: string }).code ?? "";
       setError(code.startsWith("auth/") ? "Email or password is not right." : friendlyError(err));
@@ -27,45 +28,66 @@ export default function Login({ backend }: { backend: Backend }) {
     }
   }
 
+  const fixtures = backend.mode === "fixtures";
+
   return (
-    <section className="card login" aria-labelledby="login-title">
-      <h1 id="login-title">Sign in to Anchor</h1>
-      <p className="muted">
-        Demo accounts are fictional. {backend.mode === "fixtures" ? "In fixture mode any password works." : "Passwords are in the README."}
-      </p>
+    <main className="login-shell" id="main">
+      <section className="card login" aria-labelledby="login-title">
+        <span className="brand">
+          <Icon name="anchor" size={34} /> Anchor
+        </span>
+        <div className="stack-sm">
+          <h1 id="login-title">Welcome</h1>
+          <p className="tag">A private memory companion. Your diary stays on your device.</p>
+        </div>
+        {warning && <p className="banner warn">{warning}</p>}
 
-      <div className="row wrap" role="group" aria-label="Fill in a demo account">
-        {DEMO.map((d) => (
-          <button key={d.email} type="button" className="secondary" onClick={() => setEmail(d.email)}>
-            {d.label}
+        <div className="who-pick" role="group" aria-label="Demo accounts">
+          {DEMO.map((d) => (
+            <button
+              key={d.email}
+              type="button"
+              aria-pressed={email === d.email}
+              disabled={busy}
+              onClick={() => {
+                setEmail(d.email);
+                // Fixture mode: one tap signs in. Live mode: fill the email, then the password.
+                if (fixtures) submit(undefined, d.email);
+              }}
+            >
+              {d.photo ? <img className="avatar" src={d.photo} alt="" /> : <span className="avatar">{d.name[0]}</span>}
+              <span>
+                {d.name}
+                <small>{d.role}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={submit} className="stack">
+          <label>
+            Email
+            <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          {!fixtures && (
+            <label>
+              Password
+              <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <button type="submit" disabled={busy || !email}>
+            {busy ? "Signing in…" : "Sign in"}
           </button>
-        ))}
-      </div>
-
-      <form onSubmit={submit} className="stack">
-        <label>
-          Email
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            autoComplete="current-password"
-            required={backend.mode === "live"}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <button type="submit" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
-      </form>
-    </section>
+        </form>
+        <p className="small muted">
+          Demo accounts are fictional. {fixtures ? "Running on demo data — no Firebase needed." : "Passwords are in the README."}
+        </p>
+      </section>
+    </main>
   );
 }

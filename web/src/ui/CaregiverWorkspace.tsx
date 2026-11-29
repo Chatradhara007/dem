@@ -21,7 +21,7 @@ const STATUS_TEXT: Record<SharedMemory["approvalStatus"], string> = {
 };
 
 // ---------------- Approved Memory Library ----------------
-function MemoryLibrary() {
+export function MemoryLibrary() {
   const { backend, user } = useApp();
   const diarist = useDiarist();
   const rows = useCollection<SharedMemory>("sharedMemories");
@@ -227,7 +227,7 @@ function MemoryLibrary() {
 }
 
 // ---------------- Check-in preferences ----------------
-function CheckInPrefs() {
+export function CheckInPrefs() {
   const { backend, user } = useApp();
   const diarist = useDiarist();
   const [pref, setPref] = useState<CheckInPreference | null | undefined>(undefined);
@@ -411,7 +411,7 @@ function planStatus(p: Proposal, occ: Occurrence | undefined, who: string): { te
   }
 }
 
-function SharedPlans() {
+export function SharedPlans() {
   const { backend } = useApp();
   const diarist = useDiarist();
   const proposals = useCollection<Proposal>("proposals");

@@ -17,17 +17,20 @@ export interface CaptureInput {
   inputMode: "typed" | "voice";
   entityId?: string; // existing entity
   newEntityName?: string; // create a new item
+  /** Empty = a plain memory ("Anya visited today"): saved as an entry with no location fact. */
   location: string;
   when: WhenChoice;
   confirmAlias?: string; // user confirmed "spectacles" means this entity
   zone: string;
+  /** Demo seeding only: pretend the note was written at this time. */
+  at?: string;
 }
 
 export interface LocalDiary {
   listEntities(): Promise<Entity[]>;
   listEntries(): Promise<DiaryEntry[]>;
   listFacts(): Promise<MemoryFact[]>;
-  saveCapture(input: CaptureInput): Promise<{ entry: DiaryEntry; fact: MemoryFact }>;
+  saveCapture(input: CaptureInput): Promise<{ entry: DiaryEntry; fact?: MemoryFact }>;
   recall(question: string, parsed: RecallQuery | null, source?: InferenceSource): Promise<RecallAnswer>;
   /** Manual fallback used when the on-device model is unavailable. */
   search(text: string): Promise<DiaryEntry[]>;
@@ -169,8 +172,28 @@ export function createInterimLocalDiary(uid: string): LocalDiary {
       const db = await dbp;
       await ensureEntities(db);
       const entities = await all<Entity>(db, "entities");
-      const recorded = new Date();
+      const recorded = input.at ? new Date(input.at) : new Date();
       const writes: { store: StoreName; value: unknown }[] = [];
+
+      const { eventTime, precision } = eventTimeFor(input.when, recorded);
+      const entry: DiaryEntry = {
+        id: newId("entry"),
+        ownerId: uid,
+        originalText: input.text.trim(),
+        authorId: uid,
+        recordedAt: recorded.toISOString(),
+        eventTime,
+        eventTimePrecision: precision,
+        zone: input.zone,
+        inputMode: input.inputMode,
+      };
+
+      // Plain memory: no item and no place -> keep the words only.
+      const location = input.location.trim();
+      if (!location) {
+        await putMany(db, [{ store: "entries", value: entry }]);
+        return { entry };
+      }
 
       let entity = entities.find((e) => e.id === input.entityId);
       if (!entity) {
@@ -185,18 +208,6 @@ export function createInterimLocalDiary(uid: string): LocalDiary {
         writes.push({ store: "entities", value: entity });
       }
 
-      const { eventTime, precision } = eventTimeFor(input.when, recorded);
-      const entry: DiaryEntry = {
-        id: newId("entry"),
-        ownerId: uid,
-        originalText: input.text.trim(),
-        authorId: uid,
-        recordedAt: recorded.toISOString(),
-        eventTime,
-        eventTimePrecision: precision,
-        zone: input.zone,
-        inputMode: input.inputMode,
-      };
       const prior = (await all<MemoryFact>(db, "facts"))
         .filter((f) => f.entityId === entity!.id && f.attribute === "location")
         .sort((a, b) => factOrder(b) - factOrder(a))[0];
@@ -204,7 +215,7 @@ export function createInterimLocalDiary(uid: string): LocalDiary {
         id: newId("fact"),
         entityId: entity.id,
         attribute: "location",
-        value: input.location.trim(),
+        value: location,
         sourceEntryId: entry.id,
         eventTime,
         confirmedAt: recorded.toISOString(),
@@ -265,7 +276,8 @@ export function createInterimLocalDiary(uid: string): LocalDiary {
 
     async search(text) {
       const db = await dbp;
-      const words = text.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+      const STOP = new Set(["the", "and", "did", "was", "were", "what", "when", "where", "who", "how", "why", "are", "is", "my", "about", "with", "have", "has", "had", "you", "your", "that", "this", "for", "from", "put", "last", "ago", "any"]);
+      const words = text.toLowerCase().split(/\W+/).filter((w) => w.length > 2 && !STOP.has(w));
       const entities = await all<Entity>(db, "entities");
       const aliasWords = matchEntities(text, entities).flatMap(namesOf);
       const terms = [...new Set([...words, ...aliasWords])];

@@ -2,7 +2,7 @@
 
 Anchor is a privacy-first memory companion for people with mild-to-moderate dementia, built for the
 Firebase #BuildHybridAI hackathon (deadline Dec 1, 2026, 03:30 IST). This folder is the Chrome web app:
-caregiver workspace, hybrid family-message importer, private diary demo, diagnostics.
+diarist app (private diary with voice + read-aloud), family workspace, hybrid family-message importer, diagnostics.
 
 The team's single source of truth is the "Anchor — Final Integration Document". If anything here conflicts
 with it, the document wins. Ask before changing a shared contract.
@@ -23,6 +23,19 @@ with it, the document wins. Ask before changing a shared contract.
   present -> `live.ts` (loads them with `import.meta.glob`, so the app builds before Role 1 merges).
 - `services/localDiary.ts` = interim private store (IndexedDB, one DB per uid). It switches to Role 2's
   `web/src/storage/localDiaryDb.ts` automatically if that exports `createLocalDiary(uid): LocalDiary`.
+  `saveCapture` accepts `location: ""` for a plain memory (entry only, no fact) — Role 2's store must too.
+- `services/media.ts` = photos + voice recordings per entry (separate IndexedDB per uid). Never uploaded.
+- `services/dayPlan.ts` = "My day": local routine + check-in times + accepted visits; Done/Later per day.
+
+## UI structure (role-based)
+- `ui/App.tsx` -> `Login` -> diarist role: `ui/diarist/DiaristApp.tsx`; contributor: `ui/family/FamilyApp.tsx`.
+- Diarist (phone-like column): Today (Home), Diary timeline + book page, Save sheet (Type / Voice / Photo ->
+  Review), Find (answer + dated sources), My day (Next up, Done / Later), Help me, Call family, Settings.
+- Family (sidebar): Overview, Family message (FamilyImporter), Memory book, Check-ins, Shared plans.
+- Design tokens and every component style live in `ui/styles.css`. Icons: `ui/icons.tsx` (inline SVG, no package).
+- Voice: `speech/recorder.ts` (MediaRecorder, local only), `speech/webSpeech.ts` (on-device recognition with
+  processLocally, read-aloud with sentence chunking), `speech/recite.ts` (what Anchor says: day recap,
+  orientation, reminders). Reminders fire only while the app is open and never in quiet hours.
 
 ## Hard rules (judges and the spec check these)
 1. Private diary text never goes to FastAPI, Firestore, analytics, logs or the cloud. Private AI = ONLY_ON_DEVICE.
@@ -35,7 +48,9 @@ with it, the document wins. Ask before changing a shared contract.
 6. Pending is not accepted: show "Waiting for Rama" until the server says accepted.
 7. No medical, diagnostic or emergency claims in any copy. Fictional people only (Rama, Anya).
 8. Never commit `.env.local`, service-account keys, `google-services.json` or App Check debug tokens.
-9. Keep accessibility: 44px targets, visible focus, labels on every control, works at 200% zoom.
+9. Keep accessibility: 48px+ targets (diarist screens 56px+), visible focus, labels on every control, works at 200% zoom.
+
+10. Voice recordings and photos are private diary data: same rules as rule 1. Audio playback/recording is local.
 
 ## Commands
 - `npm install` · `npm run dev` (http://localhost:5173 — port is fixed) · `npm run typecheck` · `npm run build`
