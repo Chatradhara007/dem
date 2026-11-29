@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Illustration of a house">
+  <rect width="120" height="120" rx="16" fill="#fdf1dc"/>
+  <path d="M20 60L60 26l40 34" fill="none" stroke="#7a4b00" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="30" y="58" width="60" height="42" fill="#f6f4ef" stroke="#7a4b00" stroke-width="4"/>
+  <rect x="53" y="74" width="14" height="26" fill="#2f6f9f"/>
+  <rect x="36" y="66" width="12" height="12" fill="#e3eff8" stroke="#7a4b00" stroke-width="2"/>
+  <rect x="72" y="66" width="12" height="12" fill="#e3eff8" stroke="#7a4b00" stroke-width="2"/>
+</svg>
