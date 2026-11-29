@@ -31,6 +31,7 @@ export const acceptanceInput: AcceptanceInput = {
   proposalId: 'mock-visit-1',
   baseRevision: 1,
   scheduledAtIso: '2026-11-30T17:30:00+05:30',
+  timeZone: 'Asia/Kolkata',
 };
 
 export const queuedAcceptance: QueuedAcceptance = {
@@ -44,7 +45,7 @@ export const confirmedAcceptance: ConfirmedAcceptance = {
   taskId: 'mock-task-1',
   occurrenceId: 'mock-occurrence-1',
   scheduledAt: acceptanceInput.scheduledAtIso,
-  timeZone: 'Asia/Kolkata',
+  timeZone: acceptanceInput.timeZone,
 };
 
 export const staleAcceptance: AcceptanceNeedsReview = {

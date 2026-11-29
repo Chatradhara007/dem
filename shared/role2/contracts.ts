@@ -21,6 +21,9 @@ export type RecallResult =
 /** Bound to the authenticated account when the diary is opened. */
 export interface DiaryRepository {
   saveConfirmedNote(note: ConfirmedNoteInput): Promise<{ entryId: string }>;
+  getNote(entryId: string): Promise<RecallSource | null>;
+  listNotes(): Promise<RecallSource[]>;
+  confirmAlias(alias: string, canonicalName: string): Promise<void>;
   recall(query: string): Promise<RecallResult>;
 }
 
@@ -30,6 +33,8 @@ export interface AcceptanceInput {
   baseRevision: number;
   /** Resolved visit time as an ISO 8601 instant with an offset. */
   scheduledAtIso: string;
+  /** IANA time zone from the proposal, retained with the queue item. */
+  timeZone: string;
 }
 
 export interface QueuedAcceptance {
@@ -55,9 +60,16 @@ export interface AcceptanceNeedsReview {
 
 export type AcceptanceState = QueuedAcceptance | ConfirmedAcceptance | AcceptanceNeedsReview;
 
+export interface AcceptanceReplayAttempt {
+  operationId: string;
+  result: 'confirmed' | 'needsReview' | 'deferred';
+  httpStatus?: number;
+}
+
 /** Bound to the authenticated account when the queue is opened. */
 export interface OfflineAcceptanceQueue {
   enqueueAcceptance(input: AcceptanceInput): Promise<AcceptanceState>;
+  replayQueuedAcceptances(): Promise<AcceptanceReplayAttempt[]>;
   getAcceptance(operationId: string): Promise<AcceptanceState | null>;
   listConfirmedAcceptances(): Promise<ConfirmedAcceptance[]>;
   /** Notify subscribers after a state change is persisted. Returns an unsubscribe function. */

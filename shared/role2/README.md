@@ -1,23 +1,39 @@
 # Role 2 integration handoff
 
-This draft provides TypeScript interfaces and fictional fixtures for UI and reminder integration. The account-scoped SQLite repository and durable offline queue are pending. The existing Android prototype is in `android/src/services/diary.ts` and `android/src/services/recall.ts`.
+The headless Android entry point is `openRole2Storage` in `android/src/storage/role2Storage.ts`. The shared TypeScript interfaces and fictional fixtures are in this directory. The existing Expo screens use their prototype storage and can adopt the new services in a later UI change.
+
+## Open an account session
+
+Pass the Expo SQLite database, the authenticated Firebase user's UID, the display name from the session or circle membership, and the FastAPI transport. Open fresh services when the signed-in account changes and unsubscribe the old session's listeners. The older `entries` table has no account identity, so its rows stay in the prototype diary until there is an explicit ownership migration.
+
+```ts
+const transport = createFastApiAcceptanceTransport({ baseUrl, getCredentials });
+const { diary, acceptances } = await openRole2Storage(db, { uid, displayName }, transport);
+```
+
+Import `createFastApiAcceptanceTransport` from `android/src/storage/acceptanceApi.ts`. Supply a `getCredentials` callback that returns the currently authenticated UID and a fresh Firebase Auth ID token, plus an App Check token when the build supports it. Replay defers when the credentials do not match the queue's account.
 
 ## Diary and recall
 
-- Import `DiaryRepository` from `contracts.ts` and use `confirmedNote`, `recallQuery`, and `recallMatch` from `fixtures.ts` for a save-to-recall mock.
-- The account comes from the authenticated session when opening the repository. Keep the same `entryId` when retrying a note confirmation. Preserve the confirmed wording and return it as the source quote, together with the source ID, author, event time, and recorded time.
-- Select the latest confirmed event by event time so a newly recorded backdated note cannot replace a more recent event. When the event time is unknown, return `null`. Use the clarification result for ambiguous names and the no-match result when there is no source.
+- Keep the same `entryId` if a note confirmation is retried. `saveConfirmedNote` keeps the user's exact wording and returns the saved ID. `getNote` and `listNotes` expose account-scoped records for browsing and source lookup.
+- `recall` returns an exact stored quote, the author, source ID, event time, and recorded time. The latest confirmed event leads, even if an older note was recorded later. An unknown event time remains `null`.
+- `confirmAlias` records an account-scoped alias. If two names share an alias, recall requests clarification. The fixtures cover a private note, a query, and its matching source.
 
 ## Visit acceptance and alarms
 
-1. Use `enqueueAcceptance` for an acceptance. Store the input, including the resolved `scheduledAtIso`, and generated `operationId`, `taskId`, and `occurrenceId` before attempting the network request. Repeated enqueue calls for the same pending acceptance and retries after an uncertain response reuse the persisted payload.
-2. Send the queued write through FastAPI. Persist a successful server confirmation before notifying subscribers. A stale revision stays available as `needsReview` for review against the refreshed proposal.
-3. On startup, read `listConfirmedAcceptances`. During use, listen with `subscribeToAcceptanceChanges` and read the persisted state again when notified. Schedule or reconcile an eligible occurrence only after confirmation, using `occurrenceId` as its stable alarm key. The reminder layer checks the current occurrence state before rearming it.
+1. Call `enqueueAcceptance` with `circleId`, `proposalId`, `baseRevision`, `scheduledAtIso`, and the proposal's IANA `timeZone`. SQLite persists the operation ID and input before any request. Stable task and occurrence IDs derive from that persisted operation ID.
+2. Call `replayQueuedAcceptances` on startup and reconnect. Timeouts and unavailable credentials leave the row queued. HTTP 409 records `needsReview`. After refreshing a stale proposal, users can confirm again using its new revision.
+3. The transport handles `committed` and `already_committed` as successful confirmations of the same operation. It verifies the returned proposal, task, and occurrence IDs before persisting the server's scheduled time. The account-scoped queue keeps the original operation ID and time zone.
+4. Use `listConfirmedAcceptances` on startup and `subscribeToAcceptanceChanges` while active. Changes are published after persistence. Schedule an eligible occurrence with `occurrenceId` as its stable alarm key. Role 5 checks the current occurrence state before rearming it.
 
-Use `acceptanceInput`, `queuedAcceptance`, and `confirmedAcceptance` to mock an offline acceptance and reconnect. Use `staleAcceptance` as the alternative outcome. Both outcomes reference the original `operationId`.
+## Live integration and verification
 
-## Live test target
+The [deployed OpenAPI schema](https://anchor-api-sfvv.onrender.com/openapi.json) documents `POST /api/v1/circles/{circle_id}/proposals/{proposal_id}/accept`. The JSON body contains `operationId`, `taskId`, `occurrenceId`, `scheduledAtIso`, and `baseRevision`. The team supplied the `committed` and `already_committed` response examples for `demo-circle-1` and `prop_demo_visit_1`.
 
-The [deployed OpenAPI schema](https://anchor-api-sfvv.onrender.com/openapi.json) documents `POST /api/v1/circles/{circle_id}/proposals/{proposal_id}/accept`. Its required JSON body fields are `operationId`, `taskId`, `occurrenceId`, `scheduledAtIso`, and `baseRevision`. The headers listed are `Authorization` and `X-Firebase-AppCheck`. Verify enforcement with the intended build before the live test.
+The headless Firebase smoke test verified both account identities, read the team's pending proposal, and used live FastAPI on an isolated circle. After intentionally dropping a committed response, replay returned `already_committed`. Firestore contained one task and one occurrence. The temporary records and App Check debug registration were removed after the test.
 
-The team supplied `demo-circle-1`, proposal `prop_demo_visit_1`, and initial `baseRevision: 1`. A direct Firestore read with the diarist's Firebase ID token returned HTTP 403, so the current proposal state and resolved time still need verification through the configured client. The OpenAPI `200` response has no field schema. Obtain a committed response and a replay example from Role 1 before mapping them to `ConfirmedAcceptance` or scheduling an alarm. The mock time in `fixtures.ts` is for the fictional fixture.
+Run the headless SQLite tests from `android` with Node 22.13 or later.
+
+```sh
+npx tsx --test tests/role2.test.cjs
+```
