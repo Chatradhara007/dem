@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isCircleMember(circleId) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/circles/$(circleId)/members/$(request.auth.uid));
+    }
+
+    match /circles/{circleId} {
+      allow read: if isCircleMember(circleId);
+      allow write: if false;
+
+      match /{subcollection}/{docId} {
+        allow read: if isCircleMember(circleId)
+          && subcollection in [
+            'members',
+            'sharedMemories',
+            'preferences',
+            'proposals',
+            'tasks',
+            'occurrences'
+          ];
+        allow write: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

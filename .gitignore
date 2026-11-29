@@ -1,0 +1,28 @@
+# Secrets & Firebase credentials (NEVER commit)
+.env
+.env.*
+!.env.example
+serviceAccountKey.json
+**/serviceAccountKey.json
+google-services.json
+**/google-services.json
+*debug-token*
+
+# Python / FastAPI
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Web / Expo
+node_modules/
+web/dist/
+android/.expo/
+android/build/
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

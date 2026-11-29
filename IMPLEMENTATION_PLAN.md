@@ -1,103 +1,194 @@
-# Anchor Android implementation plan
+# Anchor — Hybrid AI Implementation Plan
 
-Use one Expo React Native app with two test targets. Expo Go covers the screens, typed diary flows, and supported Firebase JS integrations. Expo EAS cloud builds compile the Kotlin module into an Android APK for testing Gemini Nano, offline speech, App Check, and reminders on the actual handset. The workflow uses Node and npm on Windows and a physical phone. Android Studio and an emulator are optional.
+**Event:** `#BuildHybridAI` Hackathon  
+**Firebase Project:** `storyforge-f5304`  
+**Hosting Domains:** `storyforge-f5304.web.app` / `storyforge-f5304.firebaseapp.com`  
+**Sprint Window:** Remaining ~30 hours (Nov 29, 2026, 9:30 PM IST -> Dec 1, 2026, 3:30 AM IST)  
+**Judge Access Window:** Open through Dec 17, 2026, 3:30 AM IST  
 
-*Anchor* and *Anchor v2* are the references for the implementation and technology stack. Use V2’s FastAPI coordination layer and role assignments. Use the revised experience and retention supplement in *Anchor Verified Complete Implementation* (pp. 1–12) to verify feature coverage. Its appended original wireframe and demo are historical references. Voice recordings, photo attachments and the page-turn diary are additional product requirements. Paths and commands below describe future implementation.
+---
 
-**Confirmed shared write path.** Android and web subscribe to authorized Firestore reads and send all shared mutations to FastAPI. Firestore rules deny direct client writes. FastAPI verifies Firebase Auth and App Check, checks the caller’s circle membership and role, and uses the Firebase Admin SDK for revisioned transactions. Visit acceptance atomically updates the proposal and creates the task and occurrence. A valid replay returns the already-committed result for the same operation. The Android app schedules or reconciles the alarm only after server confirmation. This is the single write path for online actions and offline queue replay.
+## 1. Architecture & Non-Negotiable Boundaries
 
-## Firebase services
+Anchor is a voice-first, privacy-first dementia care companion built across **Desktop Chrome (React/Vite/TS)**, **Android (Expo/React Native + Custom Kotlin Native Module)**, and a **Python/FastAPI Shared Coordination Backend**.
 
-| Service | What Anchor uses it for |
-| --- | --- |
-| Firebase Authentication | Email/password sign-in for the diarist and contributor. Its ID token identifies the user to FastAPI. |
-| Cloud Firestore | Real-time reads for circle membership, shared memories, preferences, proposals, tasks, and occurrences. FastAPI writes shared records with the Admin SDK. Firestore rules allow authorized reads and deny direct client writes. |
-| Firebase App Check | Attests the app making a request. Use the Android debug provider for controlled development and agree on the provider and distribution path for the signed judge APK. FastAPI verifies the token and separately checks the user’s circle membership and role. |
-| Firebase AI Logic | The Android Kotlin SDK accesses Gemini Nano via AICore for private diary extraction and recall with `ONLY_ON_DEVICE`. Cloud Gemini through the Gemini Developer API is available for explicitly approved family-message import where required by the web workflow. |
-| Firebase Hosting | Serves the web caregiver workspace under Role 1. The Android APK is distributed through EAS. |
+### Core Privacy & Routing Rules
+1. **Strict Local-Only Private Layer:** Private diary entries, personal facts, confirmed aliases, and raw voice audio stay exclusively on the client (**IndexedDB** on Web, **app-private SQLite** excluded from cloud backup on Android). FastAPI and Cloud Firestore have **zero** private diary endpoints or storage.
+2. **Client-Side Hybrid AI Only:** **Firebase AI Logic** runs exclusively on the Web and Android clients—never on FastAPI:
+   * `ONLY_ON_DEVICE` (Gemini Nano) powers private diary capture and recall. If Nano is unavailable, the client degrades cleanly to manual local browse/search and never sends private notes to the cloud.
+   * `PREFER_ON_DEVICE` (Gemini Nano -> Cloud Gemini fallback via App Check) powers the approved fictional family-message importer, proving both `ON_DEVICE` and `IN_CLOUD` routes via real SDK `inferenceSource`.
+3. **Single-Writer Shared Backend:** Both clients subscribe to **read-only** Cloud Firestore real-time listeners (`onSnapshot`) for shared circle state. All shared writes route through **FastAPI** (`firebase-admin` SDK), which verifies Firebase Auth + App Check tokens, enforces `diarist` vs. `contributor` roles, and executes atomic Firestore transactions with `baseRevision` conflict checks and idempotent `operationId` retries.
+4. **Hard Product & Ethics Boundaries:**
+   * Use fictional personas (**Rama** as diarist, **Anya** as caregiver contributor) and real approved photographs only.
+   * Explicitly exclude clinical diagnosis, medication dosing guidance, passive repetition monitoring, cognitive decline inference, emergency dispatch claims, AI-generated memory images, and periodic background waking of Gemini Nano.
+   * Maintain a clean from-scratch repository (no legacy StoryForge Python/Postgres/Docker files); disclose conceptual lineage from StoryForge in `README.md` only.
 
-Private diary text, transcripts, source records, and private recall queries stay in app-private storage on the handset. Shared API payloads contain only data explicitly approved for sharing. The core reminder workflow uses local Android notifications, so Firebase Cloud Messaging is outside scope. See [Firebase Android hybrid inference](https://firebase.google.com/docs/ai-logic/hybrid/android/get-started), [Firebase App Check](https://firebase.google.com/docs/app-check), and [Expo Firebase integration](https://docs.expo.dev/guides/using-firebase/).
+---
 
-**Model inventory.** Two Gemini model targets use Firebase AI Logic: Gemini Nano 4 on supported devices for private `ONLY_ON_DEVICE` work, and one cloud Gemini model for approved family-message imports using `PREFER_ON_DEVICE`. Role 1 pins the supported cloud model ID. “Hey Anchor” detection, offline speech recognition and text-to-speech run on the handset outside Firebase. Basic app commands use a deterministic intent router. FastAPI handles shared coordination and permissions.
+## 2. Firebase Console Baseline (Completed by Role 1)
 
-## 1. Finalize prerequisites and contracts
+The shared Firebase backend infrastructure is already provisioned in `storyforge-f5304`:
 
-- **Role 1** confirms the Firebase project, Android application ID with Role 5, matching `google-services.json`, Web client config for Expo Go, email/password Auth, fictional diarist and contributor accounts, seeded circle, Firestore rules, and AI Logic setup. Agree on Android App Check development and signed-APK credentials and which Firebase registration each build profile uses.
-- **Role 1** publishes the phone-reachable FastAPI base URL, Firestore read schemas, and versioned write contracts for memory proposals and approval/rejection/revision/revocation, visit proposals and acceptance/rejection, preferences, and occurrence updates. Specify `Authorization: Bearer <ID token>` and `X-Firebase-AppCheck`, validation errors, `403` for forbidden access, `409` for stale revisions, committed responses and replay semantics. Include explicit date, resolved local time and time zone for shareable visits. Provide sample payloads and fictional fixtures for Role 4 and Role 5.
-- **Role 2** provides shared TypeScript types and fixtures, the account-scoped SQLite repository, deterministic recall and alias resolution, and the durable offline queue. Freeze the save/search interface, citation fields, event-time precedence, ambiguous-alias behavior, and queue handoff with `operationId`, `taskId`, `occurrenceId`, and `baseRevision`.
-- **Voice handoff** — Role 1 supplies an authenticated test environment, consent and authorization rules for voice-originated shared actions, and its published endpoints for proposal, preference and occurrence mutations. Role 2 supplies typed draft/save/search and attachment APIs, provenance and clarification results, queue states, and fictional utterance fixtures covering ambiguous names, times, duplicate confirmations, and offline access. Role 3 supplies agreed caregiver status labels, sample proposals and a web fixture for testing voice-originated Done/Undo end to end. Role 6 supplies the handset acceptance matrix and fictional usability tasks.
-- **Roles 4 and 5** agree on the Expo project owner and physical demo handset. Check the exact model and OS, update AICore, and confirm that the required Gemini Nano version is available. If the variant is Preview, enable AICore Developer Preview and download it over Wi-Fi. Run a sample prompt before relying on the handset for the demo. [Google’s supported devices](https://developers.google.com/ml-kit/genai/#device_support) · [AICore preview setup](https://developers.google.com/ml-kit/genai/aicore-dev-preview)
+| Service | Status | Configured Values / Notes |
+| :--- | :--- | :--- |
+| **Firebase Apps** | Ready | Web app + Android app registered (`google-services.json` delivered privately to Roles 4 & 5). |
+| **Authentication** | Ready | Fictional accounts created: `rama@anchor-demo.test` (`diarist`) and `anya@anchor-demo.test` (`contributor`). |
+| **Cloud Firestore** | Seeded | `circles/demo-circle-1` populated with `members/` (Rama & Anya), `sharedMemories/mem_anya_1` (approved), `preferences/<rama_uid>` (check-in times), and `proposals/prop_demo_visit_1` (`status: "pending"`, `revision: 1`). |
+| **Firestore Rules** | Published | Circle members can **read** `members`, `sharedMemories`, `preferences`, `proposals`, `tasks`, and `occurrences`; all direct client writes are denied (`allow write: if false;`). |
+| **Firebase AI Logic** | Enabled | Gemini Developer API proxy active for `PREFER_ON_DEVICE` cloud fallback. |
+| **App Check** | Configured | Web reCAPTCHA key registered for `storyforge-f5304.web.app` & `storyforge-f5304.firebaseapp.com` + `web-local` debug token for `localhost:5173`; Android debug token generated for signed sideloaded APK. |
+| **Admin Credentials** | Private Handoff | `serviceAccountKey.json` downloaded from Project Settings -> Service accounts and shared privately with Role 3 for FastAPI deployment (never committed to Git). |
 
-**Exit check** — The team can name the Firebase and Expo owners, the application ID, the handset and model variant, and the versions of the shared contracts. Role 4 can work with fictional fixtures while live services are being set up.
+---
 
-## 2. Scaffold the two test targets
+## 3. Clean Target Repository Structure
 
-1. Create a TypeScript Expo app under `android/` per V2. Keep UI in `android/src/screens/`, integrations in `android/src/services/`, and the local Kotlin Expo module in `android/modules/anchor-native/`. Allow Expo to generate the native Android project under the Expo app directory and keep native configuration reproducible through app config and config plugins.
-2. Pin the Expo SDK and lockfile. Match it to the installed Expo Go client. Add `expo-sqlite` and the Firebase JS SDK through Expo’s installer. Keep native module imports behind a capability adapter so a missing module yields an explicit unavailable state in Expo Go.
-3. In Expo Go, use the Firebase Web registration for email/password Auth and approved development Firestore reads. Configure React Native Auth persistence and test sign-in after a restart. Use fixtures when App Check enforcement makes a live service unavailable in Expo Go. Keep Firestore enforcement intact. Use SQLite for durable local state.
-4. For native builds, use Android Firebase SDKs for Auth, authorized Firestore listeners, App Check, and AI Logic. Keep Firebase initialization and user/token state consistent within each target. Map the same service interfaces to each implementation so screens use a single source of session state.
+Before merging feature branches, legacy StoryForge files (`backend/backend/`, `frontend/`, `Dockerfile`, `docker-compose.yml`, `render.yaml`, old CI workflows) must be archived or removed so the root matches this structure:
 
-**Exit check** — `npx expo start --go` opens the foundation on the test phone. Typed SQLite data survives restart and app capability states are visible. [Expo Firebase guide](https://docs.expo.dev/guides/using-firebase/) · [Local Expo modules](https://docs.expo.dev/modules/get-started/)
+```text
+anchor/
+├── LICENSE                         # Apache-2.0 (visible in GitHub About panel)
+├── README.md                       # Setup, judge logins, hardware matrix, StoryForge disclosure
+├── .gitignore                      # Ignores .env*, serviceAccountKey.json, google-services.json, debug tokens
+├── .firebaserc                     # Default project: storyforge-f5304
+├── firebase.json                   # Hosting -> web/dist (SPA rewrites, sw.js no-cache)
+├── firestore.rules                 # Mirror of published read-only circle rules
+├── shared/
+│   ├── contracts/
+│   │   ├── types.ts                # DiaryEntry, MemoryFact, SharedMemory, Proposal, Task, Occurrence
+│   │   └── aiSchemas.ts            # Shared JSON schemas & prompt constants
+│   ├── engine/
+│   │   ├── aliasResolver.ts        # Confirmed nickname/synonym matching ("spectacles" -> "glasses")
+│   │   ├── temporalRecall.ts       # eventTime precedence, backdated-note guard, source quotes
+│   │   └── conflictDetector.ts     # Flags private vs. caregiver fact disagreements for review
+│   └── fixtures/
+│       └── seedData.json           # Canonical Rama/Anya/glasses fixtures & fictional family message
+├── backend/
+│   ├── requirements.txt            # fastapi, uvicorn, pydantic, firebase-admin, pytest, httpx
+│   ├── Dockerfile                  # Render / Cloud Run container
+│   ├── .env.example                # FIREBASE_PROJECT_ID, ALLOWED_ORIGINS, APP_CHECK_ENFORCE
+│   ├── app/
+│   │   ├── main.py                 # FastAPI app, CORS, /healthz, routers
+│   │   ├── config.py               # Settings & firebase_admin init
+│   │   ├── security.py             # verify_id_token + app_check.verify_token + require_role
+│   │   ├── models.py               # Pydantic v2 models mirroring shared/contracts/types.ts
+│   │   ├── firestore_tx.py         # Atomic baseRevision & idempotent operationId transactions
+│   │   └── routers/                # memories.py, plans.py, preferences.py, demo.py
+│   └── tests/
+│       └── test_api.py             # Pytest suite (403 unrelated user, 409 stale revision, retry idempotency)
+├── web/
+│   ├── package.json                # react, vite, typescript, firebase, idb
+│   ├── .env.example                # VITE_FIREBASE_*, VITE_API_BASE_URL, VITE_RECAPTCHA_SITE_KEY
+│   ├── public/                     # Service Worker offline shell + real approved photos
+│   └── src/
+│       ├── firebase/               # init.ts, aiService.ts, apiClient.ts
+│       ├── storage/                # localDiaryDb.ts (IndexedDB, isolated per account)
+│       ├── speech/                 # webSpeech.ts (local STT check, SpeechSynthesis, typed fallback)
+│       └── ui/                     # CaregiverWorkspace, FamilyImporter, LocalDiaryDemo, DiagnosticsDrawer
+├── android/
+│   ├── package.json
+│   ├── modules/anchor-native/      # Kotlin bridge: firebase-ai, firebase-ai-ondevice, STT, TTS, AlarmManager
+│   └── src/
+│       ├── storage/                # sqliteDiary.ts (no cloud backup), offlineQueue.ts
+│       ├── services/               # apiClient.ts, firestoreSync.ts
+│       └── screens/                # HomeScreen, CaptureScreen, RecallScreen, MyDayScreen, FamilyHelpScreens
+└── eval/
+    ├── run_engine_eval.ts          # Fixture verification runner
+    └── verification_log.md         # Hardware/SDK matrix + observed pass/total denominators
+```
 
-## 3. Build and test the native foundation on EAS
+---
 
-1. From the Expo app directory, run `npx expo install expo-dev-client`, `npx eas-cli@latest login`, and `npx eas-cli@latest build:configure`. Link the team-owned Expo project. Set `android.package` to the ID agreed with Role 1 and configure the matching Google services file for the build. Supply any private build inputs through the team’s environment and credential setup.
-2. Define a `development` profile with `developmentClient: true` and `distribution: internal`. Define a separate internal `preview` profile with `android.buildType: apk` for a signed, standalone tester APK. Keep signing keys, App Check debug tokens, and service-account credentials out of Git. Verify App Check on the signed APK with the intended distribution method before promising judge access.
-3. Add `firebase-ai`, `firebase-ai-ondevice`, and the applicable App Check libraries to the Kotlin build. Pin compatible versions and check the minimum Android API requirement. Expose model availability, download progress, structured generation, and the actual SDK-reported `inferenceSource` through the local Expo module. Restrict private diary calls to `ONLY_ON_DEVICE` and expose manual search when the model is unavailable.
-4. Run `npx eas-cli@latest build --platform android --profile development`. Install the APK from its EAS link and run `npx expo start --dev-client` from the app directory. Rebuild the APK after changing Kotlin, native dependencies, or native config. Use the standalone preview APK for cold-start offline acceptance because it bundles the JavaScript and starts independently of Metro.
+## 4. Team Ownership & Active Handoffs
 
-**Exit check** — A native build on the exact handset completes a fresh private prompt in airplane mode and reports `ON_DEVICE`. Independently verify offline Android speech recognition and an installed offline TTS voice. [EAS build profiles](https://docs.expo.dev/build/eas-json/) · [Installable APKs](https://docs.expo.dev/build-reference/apk/)
+| Role | Branch | Owned Directories / Responsibilities | Active Status & Handoff Notes |
+| :--- | :--- | :--- | :--- |
+| **Role 1: Firebase & Security Lead** | *(Console / Coord)* | Firebase Console (`storyforge-f5304`), Auth, Firestore seeding & rules, App Check keys/tokens, Service Account key, API contract sign-off. | Console setup complete. Handed off `.env` values, `google-services.json`, debug tokens, `serviceAccountKey.json`, and API specs privately. |
+| **Role 2: Local Engine & Storage** | `feat/local-engine` | `shared/engine/`, `web/src/storage/`, `android/src/storage/` | Pure TS alias resolver, `eventTime` recall engine with backdated-note guard, conflict detector, IndexedDB + SQLite stores, offline accept queue. |
+| **Role 3: Web Workspace & Backend Deploy** | `feat/web-workspace` / `feat/backend-firebase` | `web/src/ui/`, `web/src/speech/`, `web/public/`, **plus `web/src/firebase/`, `firebase.json`, and `backend/` deploy** | Stepping in to commit `init.ts`, `aiService.ts`, `apiClient.ts`, `firebase.json`, and deploy FastAPI (using Role 1's `serviceAccountKey.json`). Must include Android's Accept/Done/Undo routes and share live HTTPS URL with Roles 4 & 5. |
+| **Role 4: Android Voice-First UI** | `feat/android-ui` | `android/src/screens/`, `android/src/services/` | 5-action Home (`Save`, `Find`, `My day`, `Call family`, `Help me`), Review Screen (`Read aloud`, `Speak again`, `Edit words`, `Save`, `Type instead`), source-backed recall cards, photo dialer, TalkBack & font scaling. |
+| **Role 5: Android Native Bridge** | `feat/android-native` | `android/modules/anchor-native/` | Custom Kotlin Expo module (`firebase-ai`, `firebase-ai-ondevice` with `@Generable` + KSP, `createOnDeviceSpeechRecognizer`, offline `TextToSpeech`, locked-screen `AlarmManager` + `NotificationManager`), installable signed APK. |
+| **Role 6: QA, Fixtures & Submission** | `feat/qa-submission` | `shared/fixtures/`, `eval/`, `README.md`, `LICENSE` | Automated engine + pytest checks, 9-point real-device acceptance matrix with denominators, general-adult usability observations, 2:50 YouTube demo, Devpost submission, final secret-leak audit. |
 
-## 4. Build the companion screens with Role 4
+---
 
-1. Build the five-action home screen with **Save a memory**, **Find a memory**, **My day**, **Call family**, and **Help me**.
-2. Implement typed save and recall against Role 2’s interface first. Add user-initiated voice capture and an editable transcript review before saving. Recall shows the exact source quote, author, and time, with correction and Hear again actions. Keep typing available when microphone access or offline recognition is unavailable.
-3. Add daily orientation, the next accepted plan, occurrence actions, and the approved photo-contact dialer. Help me opens the trusted-person contact flow with clear wording about who is being contacted.
-4. Verify TalkBack labels and focus order, large text, contrast, touch targets, permission-denied states, and keyboard behavior. Use fictional fixtures for UI and demo data. Keep inference diagnostics in a separate view. In Help me, explain that the trusted-contact action provides personal support and that Anchor offers no emergency monitoring or dispatch.
-5. Add **Browse diary** from Find a memory, including a path to the dated source page from each recall result. Keep the five primary actions on Home. Show one entry per page with the author, recorded date and event time if known, text, photos and optional Play voice. Provide large Previous/Next buttons, optional swipe, and a date index. Announce the new page through TalkBack and keep focus predictable. With reduced motion, switch pages immediately. Offer a persistent **Page sound** toggle, off by default. Play a short bundled paper sound once per completed user-initiated turn when enabled. Keep it silent during voice recording, playback, or speech output.
+## 5. FastAPI Coordination API Contract
 
-### Voice recordings and normal photos
+Every route under `/api/v1/circles/{circle_id}/...` requires both headers:
+* `Authorization: Bearer <Firebase_Auth_ID_Token>` (verified via `auth.verify_id_token()`)
+* `X-Firebase-AppCheck: <Firebase_AppCheck_Token>` (verified via `app_check.verify_token()`)
 
-- Accept text-only, voice-only, photo-only, and mixed entries. Offer **Record voice**, **Add photo** from the phone library, and **Take photo**. Using the camera or microphone requires a deliberate action. A cancelled picker or denied permission preserves the draft and leaves the other input methods available.
-- Ask Role 2 to finalize a local `DiaryAttachment` contract with stable ID, entry ID, account ownership, media kind, MIME type, relative file reference, and optional duration or dimensions. Keep compatibility with existing `audioRef` entries. Use Expo ImagePicker for photo selection and Expo Audio for user-initiated recording and playback after checking compatibility with the pinned Expo SDK. Role 5 must prove offline transcription independently. Coordinate microphone ownership so recording and recognition cannot interrupt each other. If offline transcription is unavailable, support a saved voice recording, playback and an optional typed caption.
-- Review shows the editable transcript when available, the recorded audio, and photo thumbnails. Allow replay, replace, remove, cancel and confirm. Preserve the confirmed wording and timestamp precision. Offer a caption for photo-only entries so they can be found through local search. Treat photos as user-provided attachments. Keep photo-content inference out of this release.
-- Import media into account-scoped app-private persistent files before confirming the SQLite entry. Clean up draft files after cancel or failed saves and reconcile orphan files on restart. Exclude private media from Android backup. Verify entry or account deletion removes the corresponding private files. For missing or unsupported files show a recoverable state without losing the entry. Keep private photos, audio and transcripts off Firebase Storage, Firestore, FastAPI and cloud AI. The Add photo action imports into the local diary. Any future cloud sharing of private attachments requires a separate consent and retention design.
-- Test ordinary gallery photos, camera capture, large or unsupported images, mic denial, photo cancellation, low-storage save failure, and mixed entries. In airplane mode with Metro stopped, reopen the confirmed page, play audio and open the photo after restart. Test account switching, deletion, reduced motion and muted page turns. [Expo ImagePicker](https://docs.expo.dev/versions/latest/sdk/imagepicker/) · [Expo Audio](https://docs.expo.dev/versions/latest/sdk/audio/) · [Expo FileSystem](https://docs.expo.dev/versions/latest/sdk/filesystem/)
+**Required CORS Origins:** `http://localhost:5173`, `https://storyforge-f5304.web.app`, `https://storyforge-f5304.firebaseapp.com`.
 
-### Hands-free voice control and “Hey Anchor”
+| Method & Endpoint | Allowed Role | Behavior, Idempotency & Revision Rules |
+| :--- | :--- | :--- |
+| `GET /healthz` | Public | Returns `{"status": "ok"}` for Render/Cloud Run health checks and phone connectivity tests. |
+| `POST /api/v1/circles/{id}/memories` | `contributor` | Creates `SharedMemory` with `approvalStatus: "proposed"`, `revision: 1`, server timestamp. |
+| `PATCH /api/v1/circles/{id}/memories/{mem_id}` | `diarist` / `contributor` | Checks `baseRevision` (`409` on mismatch). **Must allow Rama (`diarist`) to `approved` / `rejected` / `revoked`** (powers *"From your family -> Yes, add it"* on Today) and Anya (`contributor`) to `revised` / `revoked`. |
+| `POST /api/v1/circles/{id}/proposals` | `contributor` | Creates one-time visit proposal (`startDate`, `scheduledTime`, `zone`, `status: "pending"`, `revision: 1`). Rejects unresolved times. |
+| `POST /api/v1/circles/{id}/proposals/{prop_id}/accept` | `diarist` | Atomic transaction using caller-supplied `operationId`, `taskId`, `occurrenceId`, `scheduledAtIso`, `baseRevision`. Returns `200` (`status: "committed"` or `"already_committed"` on retry) with saved `occurrenceId` and `revision`; returns `409` on stale `baseRevision`. |
+| `PATCH /api/v1/circles/{id}/occurrences/{occ_id}` | `diarist` | Updates single occurrence (`scheduled` for Undo, `acknowledged`, `snoozed`, `done`) with `baseRevision` check; live-syncs to Web via Firestore `onSnapshot`. |
+| `PUT /api/v1/circles/{id}/preferences/{recipient_id}` | `diarist` / `contributor` | Upserts versioned check-in schedule (`mode`, `times`/`intervalMinutes`, `quietHours`, `zone`, `enabled`, `revision`). |
+| `POST /demo/reset` | Demo admin | Resets `circles/demo-circle-1` to clean seeded judge state. |
 
-1. Build push-to-talk first to validate the same command flow used by the wake phrase. Role 5 adds an offline wake-word detector for “Hey Anchor” in an opt-in mode while Anchor is open and unlocked. Use a dedicated detector for the wake phrase and a short Android on-device recognition session for each command. Show a listening indicator and give optional audible feedback. Release the microphone on pause, backgrounding, permission loss, or timeout. Discard wake audio and transient command audio. Keep a recording only when the user explicitly saves it as diary content.
-2. Role 4 connects spoken commands to the same screens and actions as touch. Support capture and dictation, transcript correction, save or cancel, source-backed recall, Hear again, diary browse and page navigation, My day, Done/Later/Undo, check-in controls, Call family, and Help me. Allow a spoken review and confirmation for writes, deletes, shared actions and dialer handoff. Ask one clarification for an uncertain contact, entry, time or action. Voice can open Add photo or the camera. System permission dialogs, the photo picker and the final call may require system interaction.
-3. Route navigation and explicit commands through an allowlisted deterministic dispatcher. Use Nano locally for private language interpretation and recall where helpful. Validate proposed intents against current app state and apply the same permissions, confirmation flow and idempotency as touch. Pause wake detection during TTS or recording and resume only when the user’s listening session is active. Provide visible cancel, microphone toggle and typed fallback.
-4. Background and screen-off wake are a separate Android feasibility gate. If requested for release, evaluate OS-supported microphone foreground-service or user-selected assistant paths on the exact handset, including notification, permissions, battery, lock-screen privacy and distribution requirements. Only advertise the modes verified on-device. Require unlock before exposing private content or committing privileged actions. Expo Go can exercise touch, typed commands and voice UI fixtures. Validate actual wake and command handling in the EAS APK. [Android speech recognition](https://developer.android.com/reference/android/speech/SpeechRecognizer) · [Android foreground-service restrictions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start) · [Android voice interaction service](https://developer.android.com/reference/android/service/voice/VoiceInteractionService)
+---
 
-**Exit check** — In airplane mode the handset hears “Hey Anchor”, accepts a dictated memory, reads the draft back, saves after spoken confirmation and retrieves the exact source on a new command. Test a false wake, noise, timeouts, denied mic, cancellation, repeated confirmation, TTS feedback, and touch fallback. Verify the same commands respect account boundaries, offline queue state and the native dialer confirmation flow.
+## 6. Platform-Specific Technical Guardrails
 
-**Exit check** — The same UI supports typed offline flows in Expo Go and voice review, source-backed recall, and offline playback in the APK.
+### Web (Desktop Chrome v139+)
+* **Structured Output Schema Placement:** For Gemini Nano (`onDeviceParams`), nest the schema under `onDeviceParams.promptOptions.responseConstraint`. For cloud fallback (`inCloudParams`), place `responseMimeType: "application/json"` and `responseSchema` inside `inCloudParams.generationConfig`.
+* **Localhost App Check:** Use the registered `web-local` debug token via `self.FIREBASE_APPCHECK_DEBUG_TOKEN` strictly inside `import.meta.env.DEV` (never in production builds). Match `ReCaptchaEnterpriseProvider` vs. `ReCaptchaV3Provider` to the provider saved in Firebase Console.
+* **Nano Download & Flags:** Prepare the demo Chrome laptop online with `#optimization-guide-on-device-model` (`BypassPerfRequirement`) and `#prompt-api-for-gemini-nano-multimodal-input`, and trigger initial download via user gesture (`LanguageModel.create()`) before offline testing.
 
-## 5. Implement reminders and shared sync with Roles 4 and 5
+### Android (Installable Custom Expo APK + Kotlin)
+* **Custom Build Required:** Expo Go cannot load native Firebase AI Logic or on-device speech modules; compile a signed installable APK via Gradle/Android SDK CLI.
+* **Kotlin Structured Output:** On-device and hybrid structured output (`ONLY_ON_DEVICE`, `PREFER_ON_DEVICE`) requires Kotlin `@Generable` data classes compiled with the **KSP processor** (`com.google.firebase:firebase-ai-ksp-processor`).
+* **App Check on Signed Test APK:** Do **not** wrap `DebugAppCheckProviderFactory` inside `if (BuildConfig.DEBUG)`—a signed sideloaded APK sets `BuildConfig.DEBUG = false` and will fail Play Integrity. Install `DebugAppCheckProviderFactory` unconditionally for the hackathon test build with the registered debug token UUID.
+* **Post-Commit Alarms Only:** Schedule native `AlarmManager` notifications **strictly after** FastAPI's `/accept` endpoint returns `200 OK` (never inside retryable transaction callbacks). Reconcile alarms on boot without creating duplicates.
+* **Offline Voice:** Verify `createOnDeviceSpeechRecognizer()` and offline `TextToSpeech` in Airplane Mode; always surface the Review Screen and an instant **Type instead** fallback when mic permission is denied.
 
-1. Role 5 connects `AlarmManager`, `NotificationManager`, and `PendingIntent` routing. Keep lock-screen copy generic. Cover quiet hours, pause, Not now, snooze, notification permissions, and unavailable exact-alarm access. Reconcile stable reminder IDs across restarts, reboot, and preference or schedule changes. Leave an unanswered reminder in its planned state.
-2. Connect Role 1’s FastAPI for shared writes and authorized Firestore listeners for updates. On offline acceptance, show a queued state and persist Role 2’s stable IDs. Persist server confirmation before reconciling the alarm. On restart, reconcile committed occurrences whose alarms may be missing. Reuse the operation ID after an uncertain response and the occurrence ID for alarm registration. A stale revision refreshes the record and preserves the attempted change for review. Tests cover a lost response after commit, stale revision, unauthorized access, denied direct Firestore writes and a failure between commit and scheduling.
-3. Wire Done, Undo, and Snooze to the affected occurrence. Verify updates reach the caregiver web view. Cache approved shared memories with provenance, surface conflicts for review, and remove revoked copies on reconnect.
+---
 
-**Exit check** — A visit proposed from web and accepted offline on Android produces one task, one occurrence, and one alarm after reconnect, even after replay. Done and Undo update web, and locked-phone prompts route correctly without exposing diary details.
+## 7. Remaining 30-Hour Execution Schedule (IST)
 
-## 6. Build the tester APK and record acceptance
+| Phase & Window (IST) | Owners | Concrete Deliverables | Exit Gate |
+| :--- | :--- | :--- | :--- |
+| **Phase A: Repo Cleanup, Live FastAPI & Integration Merge**<br>Nov 29, 9:30 PM -> Nov 30, 5:30 AM (8h) | Roles 1, 2, 3, 4, 5 | • Role 3 & 6 clean legacy StoryForge files, commit `LICENSE`, `.gitignore`, `firebase.json`, `.firebaserc`.<br>• Role 3 deploys FastAPI (Render/Cloud Run) with Role 1's `serviceAccountKey.json` and shares live HTTPS URL with Roles 4 & 5.<br>• Role 3 wires `web/src/firebase/` (`init.ts`, `aiService.ts`, `apiClient.ts`) into `live.ts`.<br>• Role 2 finalizes `aliasResolver.ts`, `temporalRecall.ts`, `conflictDetector.ts`, IndexedDB & SQLite.<br>• Roles 4 & 5 finish Kotlin bridge, offline STT/TTS, 5-action Home, Review Screen, and locked-screen check-in notification. | 1. `GET /healthz` responds `200 OK` over mobile data.<br>2. Offline voice capture -> Review -> Save -> Offline voice recall works end-to-end on Chrome & Android.<br>3. Same fictional family message returns real `ON_DEVICE` and `IN_CLOUD` routes via App Check. |
+| **Phase B: Caregiver Sync, Atomic Alarms & Offline Cache**<br>Nov 30, 5:30 AM -> 3:30 PM (10h) | Roles 2, 3, 4, 5 | • Complete Web 3-panel Caregiver Workspace (Approved Memory Library with photos, Check-in Prefs, Shared Plans) + Rama's *"From your family -> Yes, add it"* approval flow.<br>• Wire Android proposal acceptance -> FastAPI atomic transaction (+ offline stable-ID retry queue) -> post-commit `AlarmManager` -> Done/Undo sync back to Web.<br>• Cache approved shared memories locally in Android SQLite for offline recall labeled *"Anya added this family memory"*; clear revoked items on reconnect.<br>• Finish `My day` morning orientation, `Call family` photo dialer, and non-emergency `Help me` screen. | **Feature Freeze (3:30 PM IST):**<br>Web visit proposal accepted on Android creates 1 idempotent alarm; Done & Undo sync live to Web; private notes verified absent from FastAPI logs and Firestore. |
+| **Phase C: 9-Point Acceptance QA & Accessibility**<br>Nov 30, 3:30 PM -> 9:30 PM (6h) | Role 6 + All | • Run full 9-point real-device acceptance matrix on exact demo laptop + physical Android phone; log build, OS/browser, SDK versions, connectivity, permissions, and pass/total denominators in `eval/verification_log.md`.<br>• Run `pytest` on `backend/tests/test_api.py` (`403` unrelated user, `409` stale `baseRevision`, retry idempotency).<br>• Run general-adult usability walkthrough (voice capture, fix misheard name, find tomorrow's call) and log separately from scripted fixtures.<br>• Audit Chrome keyboard/zoom/contrast and Android TalkBack/font scaling. | Zero broken P0/P1 flows; honest test counts with denominators and disclosed limitations ready for `README.md`. |
+| **Phase D: Production Deploy, 2:50 Video & Devpost Ship**<br>Nov 30, 9:30 PM -> Dec 1, 3:30 AM (6h) | Roles 1, 3, 5, 6 | • Deploy production Web app to Firebase Hosting (`storyforge-f5304.web.app`) with production App Check.<br>• Verify production FastAPI URL, CORS, and App Check enforcement; export final signed installable Android APK.<br>• Complete final public repo security audit (zero committed secrets, Apache-2.0 `LICENSE` visible, complete `README.md`).<br>• Test live hosted URL in clean Incognito window with seeded fictional judge logins.<br>• Record, subtitle, and upload public English YouTube demo (2:40–2:50, strictly under 3:00); submit Devpost entry before 3:30 AM IST. | Live Chrome URL, live FastAPI backend, signed APK, clean public repo, public YouTube video, and Devpost submission complete. |
 
-1. Run `npx eas-cli@latest build --platform android --profile preview`. Install the signed APK from its build link on a clean device session. Record the Git commit, EAS build ID, handset, OS, Nano variant, permissions, and network conditions.
-2. Verify sign-in, membership rules, App Check, denial for unrelated accounts, and private-data isolation across account switches. Confirm private diary content stays out of Firestore, FastAPI requests, and logs.
-3. With Metro stopped, cold-start in airplane mode. Test typed and voice capture, editable review, grounded recall, Hear again, unavailable-Nano fallback, locked-screen delivery, and alarm deduplication. Reconnect and test queue replay, stale revisions, Done/Undo propagation, and revocation cleanup.
-4. Record pass counts with denominators, failed checks, and capabilities that could not be verified. Share the APK and fictional test-account access with Role 6 for the demo once the gates pass.
+---
 
-## Specification coverage and remaining team work
+## 8. 9-Point Acceptance Verification Matrix & 2:50 Demo Storyboard
 
-| Specification area | Implementation and verification |
-| --- | --- |
-| Home, capture, recall and correction (pp. 2, 4, 12) | Role 4’s screens and Role 2’s engine. Confirm extracted facts, reminders, relationships and aliases before applying them. Clarify ambiguous names or AM/PM, preserve earlier values and original text, and validate candidate IDs against local records. A backdated note cannot replace a later confirmed event. Test unknown and ambiguous queries and show provenance for both private and approved shared facts. |
-| Check-ins and routines (pp. 3, 7–9, 12) | One designated handset. Support fixed times or intervals within waking hours, zone changes, quiet hours, disable and pause. Tap a generic locked-screen prompt to start capture with at most two confirmed recent items or a neutral prompt. Use deterministic recaps, bounded snooze and no background inference. Distinguish acknowledged, done, dismissed and unanswered. Show the last accepted schedule and last sync while offline. Test denied permissions, one-occurrence actions, restart, reboot, replacement and cancellation. |
-| Caregiver workspace and shared approval (pp. 2, 6–9) | Roles 1 and 3 deliver the approved memory library, check-in preferences and shared plans on web. Preview exact shared content before proposing. Android supports approval/rejection and shows queued vs. confirmed state. Verify approved-only offline recall, conflict review, cache revocation after reconnect, and revisioned shared status. Include one shared visit, one caregiver memory and one check-in schedule in the first end-to-end test. The web shows due items while open. |
-| Hybrid routes and privacy (pp. 4–6, 9, 12) | Role 3 verifies Chrome private IndexedDB, offline shell and real local inference after restart. For explicitly approved fictional family text, test identical input with and without local inference using `PREFER_ON_DEVICE` and App Check. Log actual source, leave uncertain time unresolved until confirmed and offer manual entry on failure. Role 5 independently proves Android `ONLY_ON_DEVICE`. Each client exposes model readiness. If the handset fails the Nano gate, keep manual browse and disclose reduced demo scope. |
-| Delivery and accessibility (pp. 9–12) | Role 6 records clean judge install and login, TalkBack and scaling, Chrome keyboard/zoom, fictional-task usability observations separate from scripted test counts, and limitations. Coordinate the hosted Chrome URL, installable APK, licensed repo, judge instructions and 2:50 demo. A recording of tested locked-screen delivery may stand in for live timing. Verify official submission rules before publishing. |
+### Acceptance Matrix (Log Pass/Total Denominators in `eval/verification_log.md`)
+1. **Offline Voice STT + TTS:** Android in Airplane Mode; speak diary note & question; edit misheard word on Review Screen; play answer aloud via offline **Hear again** TTS.
+2. **Local AI on Both Platforms:** Restart prepared Chrome & physical Android offline; ask *"Where are my spectacles?"*; verify source-backed answer + real `ON_DEVICE` route; confirm unprepared device degrades cleanly to manual browse/search.
+3. **Changing Facts & Backdated Notes:** Record glasses in *"blue case"*, update to *"handbag"*, add a later note stating *"yesterday they were in the case"*; verify *"handbag"* leads while older notes remain visible; test unknown item and two people named Anya.
+4. **Strict Privacy & Mic-Denied Fallback:** Deny mic permission and complete capture via typing; verify private notes never appear in FastAPI logs or Firestore; verify unrelated signed-in user receives `403` from FastAPI and denied reads in Firestore; verify account switching isolates local SQLite/IndexedDB stores.
+5. **Hybrid Cloud Fallback:** Submit identical fictional family message on prepared Chrome (`ON_DEVICE`) and Chrome without local AI (`IN_CLOUD`) with App Check enforced; verify vague time stays blank until clarified.
+6. **Caregiver Memory Library:** Propose memory on Web -> FastAPI -> Firestore; approve on Rama's side; recall offline by voice with *"Anya added this family memory"* provenance label; verify rejected items stay excluded, conflicts prompt review, and revoked items clear on reconnect.
+7. **Locked-Phone Check-In:** Locked Android displays *"Anchor: Would you like to save a memory?"* with zero private text; tap opens voice capture with $\le 2$ confirmed notes; verify **Not now**, pause, quiet hours, and zero duplicate alarms on reboot.
+8. **Shared Visit & Atomic Sync:** Web proposes visit via FastAPI; Android accepts (retry idempotency produces 1 task, 1 occurrence, 1 alarm; stale `baseRevision` returns `409`); Done and Undo sync live to Web; unanswered routine stays planned.
+9. **Accessibility & Judge Access:** Clean install + fictional demo login; Chrome keyboard/zoom/contrast and Android TalkBack/font scaling; separate general-adult usability log.
 
-Keep advanced recurrence, multiple reminder handsets, multi-message cloud reconciliation, and full conflict editing deferred until the core passes. The app supports memory and everyday plans. Diagnosis, medication guidance, passive monitoring and inference of cognitive decline are outside project scope. Implementation can start with scaffolding, fixtures and the device proof. Live integration requires Role 1’s credentials, endpoints and payloads and Role 2’s agreed storage and queue interfaces. Release requires the physical-device, privacy, App Check and two-client acceptance evidence above.
+### 2:50 Judge Demo Video Pacing
+* **0:00–0:20:** Problem framing (forgetting to open a memory aid + typing friction); show caregiver-approved family memory (Anya) on Android.
+* **0:20–0:55:** Real locked-phone check-in notification -> tap straight into voice capture -> speak glasses location -> brief Review Screen -> Save.
+* **0:55–1:30:** Switch Android to Airplane Mode -> ask aloud *"Where are my spectacles?"* -> update location by voice to handbag -> ask again -> tap **Hear again** -> show exact source quote + real `ON_DEVICE` route.
+* **1:30–2:00:** Desktop Chrome runs the identical fictional family message through `ON_DEVICE` and automatic `IN_CLOUD` fallback -> clarify time -> submit visit proposal via FastAPI.
+* **2:00–2:35:** Reconnect Android -> accept shared visit (atomic commit + alarm) -> show notification & Done acknowledgment syncing live back to Web Caregiver Workspace.
+* **2:35–2:50:** Verified devices, observed acceptance pass counts with denominators, honest limitations, and StoryForge conceptual lineage vs. fresh hackathon build.
+
+---
+
+## 9. Final Pre-Submission Security & Repo Checklist
+
+Before submitting on Devpost (Dec 1, 2026, 3:30 AM IST), Roles 1, 3, and 6 must verify all items:
+- [ ] Zero legacy StoryForge runtime files remain in the active root.
+- [ ] Root `LICENSE` (Apache-2.0) renders in the GitHub repository **About** sidebar.
+- [ ] Git history contains **zero** secrets (`.env.local`, `serviceAccountKey.json`, `google-services.json`, App Check debug tokens).
+- [ ] `APP_CHECK_ENFORCE=true` is enabled on the deployed FastAPI backend and production App Check is enforced in Firebase Console.
+- [ ] `POST /demo/reset` cleanly restores `circles/demo-circle-1` for judge testing.
+- [ ] Live hosted URL (`https://storyforge-f5304.web.app`) works in a clean Incognito window with documented fictional judge credentials and remains accessible through Dec 17, 2026, 3:30 AM IST.
