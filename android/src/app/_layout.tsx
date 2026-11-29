@@ -1,12 +1,18 @@
 import { Stack } from 'expo-router';
-import { SQLiteProvider } from 'expo-sqlite';
+import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { colors } from '../components/ui';
 import { NavigationMenu } from '../components/navigation';
-import { initialize } from '../services/diary';
+import { initialize, readPreference } from '../services/diary';
+import { setPreviewNano } from '../services/android-native';
+
+async function initializeAnchor(db: SQLiteDatabase) {
+  await initialize(db);
+  setPreviewNano(await readPreference(db, 'nanoPreviewFast', false));
+}
 
 export default function Layout() {
-  return <SQLiteProvider databaseName="anchor-local.db" onInit={initialize}>
+  return <SQLiteProvider databaseName="anchor-local.db" onInit={initializeAnchor}>
     <StatusBar style="dark" />
     <Stack screenOptions={{ headerTintColor: colors.ink, headerStyle: { backgroundColor: colors.paper }, headerShadowVisible: false, headerRight: () => <NavigationMenu /> }}>
       <Stack.Screen name="index" options={{ headerShown: false }} />

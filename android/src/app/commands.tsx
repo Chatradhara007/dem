@@ -1,8 +1,9 @@
-import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { requestRecordingPermissionsAsync } from 'expo-audio';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, TextInput } from 'react-native';
 import { Action, Body, Heading, Screen, styles } from '../components/ui';
-import { anchorVoice, stageCommandText } from '../services/voice';
+import { anchorVoice, diaryDictation, stageCommandText } from '../services/voice';
 
 export default function Commands() {
   const [text, setText] = useState('');
@@ -57,12 +58,18 @@ export default function Commands() {
     };
   }, []);
 
+  useFocusEffect(useCallback(() => () => { diaryDictation?.cancel(); }, []));
+
   async function listen() {
-    if (!anchorVoice || listening) return;
+    if ((!anchorVoice && !diaryDictation) || listening) return;
     setListening(true);
     setMessage('Listening…');
     try {
-      const transcript = await anchorVoice.listenOnce();
+      if (!(await requestRecordingPermissionsAsync()).granted) {
+        setMessage('Allow microphone access or type a command.');
+        return;
+      }
+      const transcript = await (diaryDictation ?? anchorVoice)?.listenOnce() ?? '';
       setText(transcript);
       setMessage(transcript ? 'Review the command, then run it.' : 'No speech was recognized.');
     } catch { setMessage('Could not hear the command. You can still type it.'); }
@@ -81,11 +88,10 @@ export default function Commands() {
 
   return <Screen>
     <Heading>Anchor commands</Heading>
-    <Body>{anchorVoice ? 'Speak or type a command.' : 'Try a typed command. Listening requires the native voice bridge.'}</Body>
-    {anchorVoice && <>
-      <Action disabled={listening || wake} label="Speak a command" onPress={() => void listen()} />
-      <Action disabled={listening} label={wake ? 'Pause Hey Anchor' : 'Enable Hey Anchor'} onPress={() => void toggleWake()} />
-    </>}
+    <Body>{diaryDictation || anchorVoice ? 'Speak or type a command.' : 'Try a typed command. Listening requires the native Android build.'}</Body>
+    {(diaryDictation || anchorVoice) && <Action disabled={listening || wake} label="Speak a command" onPress={() => void listen()} />}
+    {listening && <Action label="Cancel listening" onPress={() => { diaryDictation?.cancel(); anchorVoice?.cancelListening(); }} />}
+    {anchorVoice && <Action disabled={listening} label={wake ? 'Pause Hey Anchor' : 'Enable Hey Anchor'} onPress={() => void toggleWake()} />}
     <TextInput value={text} onChangeText={setText} onSubmitEditing={() => run(text)} accessibilityLabel="Anchor command" placeholder="Open diary" style={styles.input} />
     <Action primary disabled={!text.trim()} label="Run command" onPress={() => run(text)} />
     {message ? <Body>{message}</Body> : null}

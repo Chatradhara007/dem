@@ -3,6 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { TextInput } from 'react-native';
 import { Action, Body, Card, Heading, Screen, styles } from '../components/ui';
+import { anchorNative, ensureNotificationPermission } from '../services/android-native';
 import { readPreference, writePreference } from '../services/diary';
 
 export type CheckIns = { mode: 'times' | 'interval'; times: string; minutes: string; quietStart: string; quietEnd: string; enabled: boolean; paused: boolean; zone: string; revision: number };
@@ -34,14 +35,40 @@ export default function Settings() {
       const next = { ...value, times: [...new Set(times)].join(', '), revision: value.revision + 1 };
       await writePreference(db, 'checkIns', next);
       setValue(next);
-      setMessage('Preferences saved on this device.');
+      if (!anchorNative) {
+        setMessage('Preferences saved on this device. Notifications require the native Anchor APK.');
+        return;
+      }
+      const scheduled = await anchorNative.applyCheckIns(JSON.stringify(next));
+      if (next.enabled && !next.paused && !(await ensureNotificationPermission())) {
+        setMessage('Preferences saved. Allow notifications to receive check-ins.');
+      } else {
+        setMessage(scheduled ? 'Next check-in around ' + new Date(scheduled).toLocaleString() + '.' : 'Check-ins are off or fall within quiet hours.');
+      }
     } catch { setMessage('Could not save preferences.'); }
     finally { setBusy(false); }
   }
 
+  async function testNotification() {
+    if (!anchorNative) return;
+    setBusy(true);
+    try {
+      if (!(await ensureNotificationPermission())) {
+        setMessage('Allow notifications to test a locked-screen check-in.');
+        return;
+      }
+      await anchorNative.scheduleTestCheckIn();
+      setMessage('Test scheduled. Lock the phone. Android may delay the notification.');
+    } catch {
+      setMessage('Could not schedule the test notification.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <Screen>
     <Heading>Check-in settings</Heading>
-    <Body>Preferences are local. Scheduled notifications require the Anchor Android build and scheduler.</Body>
+    <Body>Check-ins run on this phone. Android may deliver them after the selected time.</Body>
     <Card>
       <Body>Time zone · {value.zone}</Body>
       <Action primary={value.mode === 'times'} label="Daily times" onPress={() => setValue({ ...value, mode: 'times' })} />
@@ -54,6 +81,7 @@ export default function Settings() {
       <Action label={value.paused ? 'Resume check-ins' : 'Pause check-ins'} onPress={() => setValue({ ...value, paused: !value.paused })} />
     </Card>
     <Action primary disabled={busy} label="Save preferences" onPress={() => void save()} />
+    {anchorNative && <Action disabled={busy} label="Test lock-screen notification" onPress={() => void testNotification()} />}
     <Action label="Preview check-in" onPress={() => router.push('/check-in')} />
     {message ? <Body>{message}</Body> : null}
   </Screen>;
