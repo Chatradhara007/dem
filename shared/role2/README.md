@@ -1,0 +1,17 @@
+# Role 2 integration handoff
+
+This draft provides TypeScript interfaces and fictional fixtures for UI and reminder integration. The account-scoped SQLite repository and durable offline queue are pending. The existing Android prototype is in `android/src/services/diary.ts` and `android/src/services/recall.ts`.
+
+## Diary and recall
+
+- Import `DiaryRepository` from `contracts.ts` and use `confirmedNote`, `recallQuery`, and `recallMatch` from `fixtures.ts` for a save-to-recall mock.
+- The account comes from the authenticated session when opening the repository. Keep the same `entryId` when retrying a note confirmation. Preserve the confirmed wording and return it as the source quote, together with the source ID, author, event time, and recorded time.
+- Select the latest confirmed event by event time so a newly recorded backdated note cannot replace a more recent event. When the event time is unknown, return `null`. Use the clarification result for ambiguous names and the no-match result when there is no source.
+
+## Visit acceptance and alarms
+
+1. Use `enqueueAcceptance` for an acceptance. Store the input and generated `operationId`, `taskId`, and `occurrenceId` before attempting the network request. Repeated enqueue calls for the same pending acceptance and retries after an uncertain response reuse the persisted IDs.
+2. Send the queued write through FastAPI. Persist a successful server confirmation before notifying subscribers. A stale revision stays available as `needsReview` for review against the refreshed proposal.
+3. On startup, read `listConfirmedAcceptances`. During use, listen with `subscribeToAcceptanceChanges` and read the persisted state again when notified. Schedule or reconcile an eligible occurrence only after confirmation, using `occurrenceId` as its stable alarm key. The reminder layer checks the current occurrence state before rearming it.
+
+Use `acceptanceInput`, `queuedAcceptance`, and `confirmedAcceptance` to mock an offline acceptance and reconnect. Use `staleAcceptance` as the alternative outcome. Both outcomes reference the original `operationId`. The TypeScript types describe the app-facing interface. Role 1's FastAPI contract will determine the wire payload.
