@@ -30,6 +30,7 @@ export const acceptanceInput: AcceptanceInput = {
   circleId: 'demo-circle-1',
   proposalId: 'mock-visit-1',
   baseRevision: 1,
+  scheduledAtIso: '2026-11-30T17:30:00+05:30',
 };
 
 export const queuedAcceptance: QueuedAcceptance = {
@@ -42,7 +43,7 @@ export const confirmedAcceptance: ConfirmedAcceptance = {
   operationId: queuedAcceptance.operationId,
   taskId: 'mock-task-1',
   occurrenceId: 'mock-occurrence-1',
-  scheduledAt: '2026-11-30T17:30:00+05:30',
+  scheduledAt: acceptanceInput.scheduledAtIso,
   timeZone: 'Asia/Kolkata',
 };
 

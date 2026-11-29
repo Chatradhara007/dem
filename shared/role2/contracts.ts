@@ -28,6 +28,8 @@ export interface AcceptanceInput {
   circleId: string;
   proposalId: string;
   baseRevision: number;
+  /** Resolved visit time as an ISO 8601 instant with an offset. */
+  scheduledAtIso: string;
 }
 
 export interface QueuedAcceptance {
