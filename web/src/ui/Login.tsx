@@ -4,8 +4,8 @@ import { friendlyError } from "../services/errors";
 import { Icon } from "./icons";
 
 const DEMO = [
-  { name: "Rama", role: "The person keeping the diary", email: "rama@anchor-demo.test", photo: "" },
-  { name: "Anya", role: "Family — granddaughter", email: "anya@anchor-demo.test", photo: "/photos/anya.svg" },
+  { name: "Rama", role: "The person keeping the diary", email: "diarist@anchor-demo.test", photo: "" },
+  { name: "Anya", role: "Family — granddaughter", email: "guardian@anchor-demo.test", photo: "/photos/anya.svg" },
 ];
 
 export default function Login({ backend, warning }: { backend: Backend; warning?: string }) {

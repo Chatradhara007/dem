@@ -1,7 +1,7 @@
 // State shared by every diarist screen: the private diary, its photos/voice notes,
 // navigation, settings and the little "Saved" toast.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { CheckInPreference, DiaryEntry, Entity, Proposal, SharedMemory } from "@shared/contracts/types";
+import type { CheckInPreference, DiaryEntry, Entity, Proposal, SharedMemory } from "@contracts";
 import { openLocalDiary, type LocalDiary } from "../../services/localDiary";
 import { openMedia, type MediaRecord, type MediaStore } from "../../services/media";
 import { browserZone } from "../../services/time";
@@ -10,6 +10,9 @@ import { useCollection } from "../hooks";
 
 export type Screen =
   | { name: "home" }
+  | { name: "talk"; ask?: string; listen?: boolean }
+  | { name: "people" }
+  | { name: "things" }
   | { name: "diary" }
   | { name: "entry"; id: string }
   | { name: "find"; q?: string }

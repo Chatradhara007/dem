@@ -5,11 +5,14 @@ import DiaristApp from "./diarist/DiaristApp";
 import FamilyApp from "./family/FamilyApp";
 import { Icon } from "./icons";
 import Login from "./Login";
+import NotMember from "./NotMember";
 
 // Restore display settings before first paint of the app.
 try {
   document.documentElement.dataset.textSize = localStorage.getItem("anchor-text-size") || "normal";
   document.documentElement.dataset.contrast = localStorage.getItem("anchor-contrast") || "normal";
+  document.documentElement.dataset.theme = localStorage.getItem("anchor-theme") || "linen";
+  document.documentElement.lang = localStorage.getItem("anchor-lang") || "en";
 } catch {
   /* storage blocked */
 }
@@ -50,7 +53,13 @@ export default function App() {
           {warning}
         </p>
       )}
-      {user.role === "diarist" ? <DiaristApp key={user.uid} /> : <FamilyApp key={user.uid} />}
+      {user.role === "diarist" ? (
+        <DiaristApp key={user.uid} />
+      ) : user.role === "contributor" ? (
+        <FamilyApp key={user.uid} />
+      ) : (
+        <NotMember />
+      )}
     </AppContext.Provider>
   );
 }

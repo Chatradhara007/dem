@@ -1,9 +1,12 @@
 // Help me (calm orientation, read aloud), Call family, and Settings.
 import { useEffect, useState } from "react";
-import type { Member } from "@shared/contracts/types";
+import type { Member } from "@contracts";
 import { browserZone } from "../../services/time";
 import { orientation, longDate, partOfDay } from "../../speech/recite";
 import {
+  canListenOnline,
+  onlineSpeechAllowed,
+  setOnlineSpeechAllowed,
   canSpeak,
   getSpeechRate,
   installLocalSpeech,
@@ -13,6 +16,8 @@ import {
   stopSpeaking,
   type LocalSpeechStatus,
 } from "../../speech/webSpeech";
+import { LANGS, localeOf, setLang, useLang, useT, type Lang } from "../../i18n";
+import { itemName, sayTime } from "../../services/assistantIndic";
 import { useApp } from "../context";
 import { useCollection } from "../hooks";
 import { Icon } from "../icons";
@@ -43,14 +48,17 @@ export function HelpMe() {
   const { user } = useApp();
   const { zone, familyMemories, go } = useDiarist();
   const { next, visits } = useDay();
-  const text = () =>
-    orientation({
-      name: user.displayName,
-      zone,
-      family: familyMemories.filter((m) => m.category === "person"),
-      next,
-      visits,
-    });
+  const lang = useLang();
+  const tr = useT();
+  const people = familyMemories.filter((m) => m.category === "person");
+  const date = new Date().toLocaleDateString(localeOf(lang), { weekday: "long", day: "numeric", month: "long", timeZone: zone });
+  const text = () => {
+    if (lang === "en") return orientation({ name: user.displayName, zone, family: people, next, visits });
+    const parts = [tr("youAreSafe", { name: user.displayName }), lang === "hi" ? `आज ${date} है।` : `ఈ రోజు ${date}.`];
+    if (people[0]) parts.push(people[0].value);
+    if (next) parts.push(lang === "hi" ? `अगला: ${itemName(next, lang)}, ${sayTime(next.time, lang)}।` : `తరువాత: ${itemName(next, lang)}, ${sayTime(next.time, lang)}.`);
+    return parts.join(" ");
+  };
 
   // Opening Help reads it out straight away (the tap that opened it allows audio).
   useEffect(() => {
@@ -59,82 +67,31 @@ export function HelpMe() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const people = familyMemories.filter((m) => m.category === "person");
   return (
-    <div className="split">
-      <div className="stack">
-        <section className="help-hero">
-          <p className="big">You are safe, {user.displayName}.</p>
-          <p>
-            Today is {longDate(zone)}. It is {partOfDay(zone)}.
-          </p>
-          <SpeakButton id="help" text={text} label="Read this to me again" />
-        </section>
-
-        <button
-          type="button"
-          className="list-btn"
-          onClick={() => go({ name: "family" })}
-        >
-          <span
-            className="ic"
-            style={{ background: "var(--ok-bg)", color: "var(--ok)" }}
-          >
-            <Icon name="phone" />
-          </span>
-          <span className="t">
-            Call family
-            <small>Talk to someone you know</small>
-          </span>
-          <Icon name="chevron" className="chev" />
+    <div className="help-board">
+      <section className="help-hero">
+        <p className="big">{tr("youAreSafe", { name: user.displayName })}</p>
+        <p>{date}</p>
+        <SpeakButton id="help" text={text} label={tr("readAgain")} />
+      </section>
+      {people[0] && (
+        <div className="person-card">
+          {people[0].photoUrl ? <img className="avatar lg" src={people[0].photoUrl} alt="" /> : <span className="avatar lg">{people[0].authorName[0]}</span>}
+          <span className="pt">{people[0].value}</span>
+        </div>
+      )}
+      <div className="help-acts">
+        <button type="button" className="pic-tile people" onClick={() => go({ name: "people" })}>
+          <Icon name="phone" size={48} />
+          {tr("call")}
         </button>
-      </div>
-      <div className="stack-sm">
-        {people.length > 0 && (
-          <>
-            <div className="section-head" style={{ marginTop: 0 }}>
-              <h2>Your family</h2>
-            </div>
-            {people.map((m) => (
-              <div key={m.id} className="person-card">
-                {m.photoUrl ? (
-                  <img className="avatar lg" src={m.photoUrl} alt="" />
-                ) : (
-                  <span className="avatar lg">{m.authorName[0]}</span>
-                )}
-                <span className="pt">{m.value}</span>
-              </div>
-            ))}
-          </>
-        )}
-
-        <button
-          type="button"
-          className="list-btn"
-          onClick={() => go({ name: "find", q: "Where are my glasses?" })}
-        >
-          <span className="ic">
-            <Icon name="search" />
-          </span>
-          <span className="t">
-            Find my things
-            <small>Glasses, keys, bag…</small>
-          </span>
-          <Icon name="chevron" className="chev" />
+        <button type="button" className="pic-tile things" onClick={() => go({ name: "things" })}>
+          <Icon name="glasses" size={48} />
+          {tr("myThings")}
         </button>
-        <button
-          type="button"
-          className="list-btn"
-          onClick={() => go({ name: "day" })}
-        >
-          <span className="ic">
-            <Icon name="calendar" />
-          </span>
-          <span className="t">
-            What happens today
-            <small>{next ? `Next: ${next.title}` : "See today’s plan"}</small>
-          </span>
-          <Icon name="chevron" className="chev" />
+        <button type="button" className="pic-tile day" onClick={() => go({ name: "day" })}>
+          <Icon name="calendar" size={48} />
+          {tr("myDay")}
         </button>
       </div>
     </div>
@@ -237,10 +194,17 @@ export function CallFamily() {
   );
 }
 
+const THEMES = [
+  { id: "linen", label: "Warm Linen", bg: "#f7f1e6", fg: "#a8482a" },
+  { id: "garden", label: "Garden Calm", bg: "#eef2ec", fg: "#2f6b4f" },
+  { id: "clear", label: "Clear Day", bg: "#ffffff", fg: "#0b5f66" },
+  { id: "evening", label: "Evening Comfort", bg: "#1d1a17", fg: "#e3a548" },
+  { id: "classic", label: "Classic Blue", bg: "#eef3fa", fg: "#1d5fd8" },
+];
+
 export function Settings({ onDiagnostics }: { onDiagnostics: () => void }) {
   const { backend, user } = useApp();
-  const { settings, setSettings, diary, media, reload, toast, implementation } =
-    useDiarist();
+  const { settings, setSettings, diary, media, reload, toast, implementation, go, openCapture } = useDiarist();
   const [textSize, setTextSize] = useState(
     document.documentElement.dataset.textSize ?? "normal",
   );
@@ -251,6 +215,10 @@ export function Settings({ onDiagnostics }: { onDiagnostics: () => void }) {
   const [speech, setSpeech] = useState<LocalSpeechStatus | "checking">(
     "checking",
   );
+  const [online, setOnline] = useState(onlineSpeechAllowed());
+  const lang = useLang();
+  const tr = useT();
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme ?? "linen");
 
   useEffect(() => {
     localSpeechStatus().then(setSpeech);
@@ -279,6 +247,56 @@ export function Settings({ onDiagnostics }: { onDiagnostics: () => void }) {
 
   return (
     <div className="narrow stack">
+      <section className="settings-group pick">
+        <h2 className="pick-title">{tr("diary")}</h2>
+        <div className="pick-row">
+          <button type="button" onClick={() => go({ name: "diary" })}>
+            <Icon name="diary" /> {tr("diary")}
+          </button>
+          <button type="button" onClick={() => go({ name: "find" })}>
+            <Icon name="search" /> Search
+          </button>
+          <button type="button" onClick={() => openCapture()}>
+            <Icon name="photo" /> Photo / note
+          </button>
+        </div>
+      </section>
+      <section className="settings-group pick">
+        <h2 className="pick-title">{tr("language")}</h2>
+        <div className="pick-row">
+          {LANGS.map((l) => (
+            <button key={l.id} type="button" aria-pressed={lang === l.id} onClick={() => setLang(l.id as Lang)}>
+              {l.label}
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="settings-group pick">
+        <h2 className="pick-title">{tr("theme")}</h2>
+        <div className="pick-row themes">
+          {THEMES.map((th) => (
+            <button
+              key={th.id}
+              type="button"
+              aria-pressed={theme === th.id}
+              onClick={() => {
+                document.documentElement.dataset.theme = th.id;
+                try {
+                  localStorage.setItem("anchor-theme", th.id);
+                } catch {
+                  /* storage blocked */
+                }
+                setTheme(th.id);
+              }}
+            >
+              <span className="swatch" style={{ background: th.bg, borderColor: th.fg }}>
+                <span style={{ background: th.fg }} />
+              </span>
+              {th.label}
+            </button>
+          ))}
+        </div>
+      </section>
       <div className="settings-group">
         <div className="set-row">
           <span className="st">
@@ -386,6 +404,25 @@ export function Settings({ onDiagnostics }: { onDiagnostics: () => void }) {
         </div>
       </div>
 
+      {canListenOnline() && speech !== "available" && (
+        <div className="settings-group">
+          <div className="set-row">
+            <span className="st">
+              Online voice typing
+              <small>Only if listening on this computer isn't ready. Chrome turns your voice into words online; the words are saved only here.</small>
+            </span>
+            <Switch
+              label="Online voice typing"
+              checked={online}
+              onChange={(v) => {
+                setOnline(v);
+                setOnlineSpeechAllowed(v);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       <div className="settings-group">
         <div className="set-row">
           <Icon name="lock" />
@@ -417,6 +454,14 @@ export function Settings({ onDiagnostics }: { onDiagnostics: () => void }) {
               ) {
                 await diary.clearAll();
                 await media.clear();
+                // Also the plan, appointments, ticks and saved phone numbers kept for this account.
+                try {
+                  Object.keys(localStorage)
+                    .filter((k) => k.startsWith("anchor-") && k.includes(user.uid))
+                    .forEach((k) => localStorage.removeItem(k));
+                } catch {
+                  /* storage blocked */
+                }
                 await reload();
                 toast("Deleted.");
               }

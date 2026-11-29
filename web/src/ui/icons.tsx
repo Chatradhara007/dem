@@ -49,6 +49,13 @@ const paths = {
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   upload: "M12 16V4m0 0-4 4m4-4 4 4M4 16v4h16v-4",
   wave: "M3 12h2m3-5v10m4-14v18m4-14v10m4-6v2",
+  glasses: "M2 12h2m16 0h2M6.5 16a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm11 0a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM10 12.5c1.3-1 2.7-1 4 0",
+  key: "M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm3-4h10m-3 0v3m-3-3v2",
+  wallet: "M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7Zm0 0 12-3v3m0 6h.01",
+  bag: "M5 8h14l-1 12H6L5 8Zm4 0V6a3 3 0 0 1 6 0v2",
+  box: "M4 8l8-4 8 4v8l-8 4-8-4V8Zm0 0 8 4 8-4m-8 4v8",
+  remote: "M9 3h6a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm3 4h.01M10.5 11h.01m3 0h.01M10.5 14h.01m3 0h.01",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0",
 } as const;
 
 export type IconName = keyof typeof paths;

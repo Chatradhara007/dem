@@ -8,7 +8,8 @@ import type {
   NanoStatus,
   RecallQuery,
   Role,
-} from "@shared/contracts/types";
+  SharedMemory,
+} from "@contracts";
 
 /** FIXTURE = no model ran. Never shown as ON_DEVICE / IN_CLOUD. */
 export type Source = InferenceSource | "FIXTURE";
@@ -18,6 +19,8 @@ export interface SessionUser {
   email: string;
   displayName: string;
   role: Role | null; // null = signed in but not a member of the demo circle
+  /** Why the membership lookup failed (live mode), shown on the "not a member" screen. */
+  memberProblem?: "not-found" | "permission-denied" | "timeout";
 }
 
 export interface AuthService {
@@ -43,7 +46,7 @@ export interface AiService {
 
 export interface ProposeMemoryBody {
   id: string;
-  category: "person" | "place" | "routine" | "item" | "other";
+  category: SharedMemory["category"];
   value: string;
   recipientId: string;
   photoUrl?: string;
@@ -65,7 +68,7 @@ export interface ProposeVisitBody {
   source: { kind: "family-message" | "manual"; originalText?: string; inferenceSource?: InferenceSource };
 }
 
-export type PutPreferenceBody = Omit<CheckInPreference, "revision" | "updatedBy" | "updatedAt"> & {
+export type PutPreferenceBody = Omit<CheckInPreference, "id" | "revision" | "updatedAt"> & {
   baseRevision: number;
 };
 

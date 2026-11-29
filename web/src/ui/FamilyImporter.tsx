@@ -2,7 +2,7 @@
 // and falls back to cloud Gemini (IN_CLOUD) when it doesn't. Vague times stay blank until a person fills them.
 import { useMemo, useState } from "react";
 import seed from "@shared/fixtures/seedData.json";
-import type { FamilyVisitDraft, InferenceSource } from "@shared/contracts/types";
+import type { FamilyVisitDraft, InferenceSource } from "@contracts";
 import type { Source } from "../services";
 import { friendlyError } from "../services/errors";
 import { browserZone, DEFAULT_ZONE, formatDate, formatTime12, newId, suggestDateFromPhrase, todayInZone } from "../services/time";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Member } from "@shared/contracts/types";
+import type { Member } from "@contracts";
 import { useApp } from "./context";
 
 /** Live rows of one circle collection. */

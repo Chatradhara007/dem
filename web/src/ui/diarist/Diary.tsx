@@ -1,7 +1,7 @@
 // Diary: a vertical timeline by day (filters All / Notes / Voice / Photos),
 // and a book-like page for each memory with Previous / Next and read-aloud.
 import { useMemo, useState } from "react";
-import type { DiaryEntry } from "@shared/contracts/types";
+import type { DiaryEntry } from "@contracts";
 import type { MediaRecord } from "../../services/media";
 import { formatDateTime } from "../../services/time";
 import { Icon } from "../icons";

@@ -1,6 +1,6 @@
 // What Anchor says out loud. Short sentences, one idea each, names before pronouns:
 // easier to follow for someone living with memory loss.
-import type { DiaryEntry, Proposal, SharedMemory } from "@shared/contracts/types";
+import type { DiaryEntry, Proposal, SharedMemory } from "@contracts";
 import { nowMinutes, toMinutes, type DayItem, type ItemState } from "../services/dayPlan";
 import { formatTime12, todayInZone } from "../services/time";
 

@@ -12,7 +12,7 @@
     "isolatedModules": true,
     "allowImportingTsExtensions": false,
     "types": ["vite/client"],
-    "paths": { "@shared/*": ["../shared/*"] }
+    "paths": { "@shared/*": ["../shared/*"], "@contracts": ["./src/contracts.ts"] }
   },
   "include": ["src", "../shared"]
 }

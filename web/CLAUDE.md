@@ -59,3 +59,18 @@ with it, the document wins. Ask before changing a shared contract.
 
 ## Git
 - Branch: `feat/web-workspace`. Small commits. Draft PR into `main`. Never force-push `main`.
+
+## Contracts (updated 29 Nov, after Role 1 pushed)
+- `shared/contracts/types.ts` and `aiSchemas.ts` are Role 1's files, copied unchanged. Never edit them from Role 3.
+- Web code imports types from `@contracts` (`web/src/contracts.ts`): it re-exports Role 1's shared types and adds
+  web-only types (private browser diary, AI outputs as the screens use them).
+- `web/src/firebase/*` are Role 1's files. Local fixes: ReCaptchaV3Provider (their key is v3), cloud model from
+  VITE_CLOUD_MODEL (gemini-2.5 is retired Dec 1). `services/live.ts` is the only adapter to them.
+- Live API: https://anchor-api-sfvv.onrender.com (Role 1, Render). Task docs have no proposalId, so the web
+  matches tasks to proposals by recipient + title + date + time.
+
+## v13 (29 Nov night)
+- Rama's app = Today Board layout (`ui/diarist/DiaristApp.tsx` Shell): no sidebar, big Home button, labelled bottom bar (Day, People, Talk, Things, Help). Diary/Search/Photo note live in Settings.
+- Languages: `src/i18n/index.ts` (en/te/hi, `useT()`, `speechLang()`). Conversation: English `services/assistant.ts`, Telugu/Hindi `services/assistantIndic.ts`. Family workspace stays English.
+- Themes: `data-theme` on <html>: linen (default), garden, clear, evening, classic. Picker in Settings.
+- See `web/AUDIT.md` for the audit and the backend findings for Role 1.

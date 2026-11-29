@@ -1,6 +1,6 @@
 // "My day": the diarist's routine, kept in this browser per account, merged with
 // shared plans (accepted family visits) and check-in times. Done / Later state is per day.
-import type { CheckInPreference, Proposal } from "@shared/contracts/types";
+import type { CheckInPreference, Proposal } from "@contracts";
 import { newId, todayInZone } from "./time";
 
 export type DayIcon = "breakfast" | "book" | "walk" | "dinner" | "lunch" | "pill" | "people" | "chat" | "star" | "phone";
@@ -13,8 +13,18 @@ export interface RoutineItem {
 }
 
 export interface DayItem extends RoutineItem {
-  kind: "routine" | "visit" | "checkin";
+  kind: "routine" | "visit" | "checkin" | "event";
   detail?: string;
+}
+
+/** One-off things Rama told Anchor about: "I have a doctor's appointment today at 4 pm". */
+export interface DayEvent {
+  id: string;
+  date: string; // YYYY-MM-DD in the person's zone
+  time: string; // HH:MM 24h
+  title: string;
+  icon: DayIcon;
+  sourceEntryId?: string;
 }
 
 export type ItemState = { status: "done" } | { status: "later"; until: string };
@@ -75,6 +85,40 @@ export function removeRoutineItem(uid: string, id: string): RoutineItem[] {
   return next;
 }
 
+export function loadEvents(uid: string): DayEvent[] {
+  return read<DayEvent[]>(`anchor-events-${uid}`, []);
+}
+export function addEvent(uid: string, ev: Omit<DayEvent, "id" | "icon"> & { icon?: DayIcon }): DayEvent {
+  const full: DayEvent = { ...ev, id: newId("ev"), icon: ev.icon ?? iconForTitle(ev.title) };
+  // Same title on the same day replaces the old one (people often repeat themselves).
+  const rest = loadEvents(uid).filter((e) => !(e.date === full.date && e.title.toLowerCase() === full.title.toLowerCase()));
+  write(`anchor-events-${uid}`, [...rest, full]);
+  return full;
+}
+export function removeEvent(uid: string, id: string) {
+  write(
+    `anchor-events-${uid}`,
+    loadEvents(uid).filter((e) => `event-${e.id}` !== id && e.id !== id),
+  );
+}
+export function iconForTitle(title: string): DayIcon {
+  return /doctor|dentist|clinic|hospital|tablet|pill|medic/i.test(title)
+    ? "pill"
+    : /walk/i.test(title)
+      ? "walk"
+      : /call|phone/i.test(title)
+        ? "phone"
+        : /visit|come|meet|lunch with|tea with/i.test(title)
+          ? "people"
+          : /lunch/i.test(title)
+            ? "lunch"
+            : /dinner/i.test(title)
+              ? "dinner"
+              : /read|book/i.test(title)
+                ? "book"
+                : "star";
+}
+
 export function loadStates(uid: string, date: string): Record<string, ItemState> {
   return read(`anchor-day-${uid}-${date}`, {});
 }
@@ -93,6 +137,7 @@ export function buildDay(opts: {
   routine: RoutineItem[];
   pref: CheckInPreference | null;
   proposals: Proposal[];
+  events?: DayEvent[];
 }): DayItem[] {
   const today = todayInZone(opts.zone);
   const items: DayItem[] = opts.routine.map((r) => ({ ...r, kind: "routine" }));
@@ -105,6 +150,9 @@ export function buildDay(opts: {
     if (p.status === "accepted" && p.startDate === today && p.recipientId === opts.uid) {
       items.push({ id: `visit-${p.id}`, time: p.scheduledTime, title: p.title, icon: "people", kind: "visit", detail: "Family visit" });
     }
+  }
+  for (const e of opts.events ?? []) {
+    if (e.date === today) items.push({ id: `event-${e.id}`, time: e.time, title: e.title, icon: e.icon, kind: "event", detail: "You told Anchor" });
   }
   return items.sort((a, b) => a.time.localeCompare(b.time));
 }

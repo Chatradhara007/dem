@@ -1,6 +1,6 @@
 // Direct Chrome Prompt API readiness checks. Works without Firebase, so the demo laptop
 // can be prepared before Role 1's code lands. Generation itself always goes through Firebase AI Logic.
-import type { NanoStatus } from "@shared/contracts/types";
+import type { NanoStatus } from "@contracts";
 
 type LanguageModelApi = {
   availability(options?: unknown): Promise<string>;

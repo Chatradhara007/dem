@@ -2,8 +2,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   addRoutineItem,
+  addEvent as addEventStore,
   buildDay,
+  loadEvents,
   loadRoutine,
+  removeEvent,
+  type DayEvent,
   loadStates,
   nextUp,
   nowMinutes,
@@ -16,7 +20,9 @@ import {
   type RoutineItem,
 } from "../../services/dayPlan";
 import { formatTime12, todayInZone } from "../../services/time";
-import { dayRecap, longDate } from "../../speech/recite";
+import { dayRecap } from "../../speech/recite";
+import { getLang, localeOf, useLang, useT } from "../../i18n";
+import { itemName, sayTime } from "../../services/assistantIndic";
 import { useApp } from "../context";
 import { Icon, type IconName } from "../icons";
 import { SpeakButton } from "./parts";
@@ -28,6 +34,7 @@ const EVENT = "anchor-day-changed";
 export function useDay() {
   const { user } = useApp();
   const { zone, pref, proposals, entries } = useDiarist();
+  const [events, setEvents] = useState<DayEvent[]>(() => loadEvents(user.uid));
   const [routine, setRoutine] = useState<RoutineItem[]>(() =>
     loadRoutine(user.uid),
   );
@@ -42,6 +49,7 @@ export function useDay() {
       const d = todayInZone(zone);
       setDate(d);
       setRoutine(loadRoutine(user.uid));
+      setEvents(loadEvents(user.uid));
       setStates(loadStates(user.uid, d));
     };
     sync();
@@ -56,7 +64,7 @@ export function useDay() {
     };
   }, [user.uid, zone]);
 
-  const items = buildDay({ uid: user.uid, zone, routine, pref, proposals });
+  const items = buildDay({ uid: user.uid, zone, routine, pref, proposals, events });
   const visits = upcomingVisits(proposals, user.uid, zone);
   const next = nextUp(items, states, zone);
   const today = date;
@@ -76,11 +84,30 @@ export function useDay() {
     window.dispatchEvent(new Event(EVENT));
   };
   const remove = (id: string) => {
-    setRoutine(removeRoutineItem(user.uid, id));
+    if (id.startsWith("event-")) {
+      removeEvent(user.uid, id);
+      setEvents(loadEvents(user.uid));
+    } else setRoutine(removeRoutineItem(user.uid, id));
     window.dispatchEvent(new Event(EVENT));
   };
-  const recap = () =>
-    dayRecap({
+  const addEvent = (ev: Omit<DayEvent, "id" | "icon">) => {
+    const e = addEventStore(user.uid, ev);
+    setEvents(loadEvents(user.uid));
+    window.dispatchEvent(new Event(EVENT));
+    return e;
+  };
+  const recap = () => {
+    const l = getLang();
+    if (l !== "en") {
+      const nowMin = nowMinutes(zone);
+      const left = items.filter((i) => i.kind !== "checkin" && states[i.id]?.status !== "done" && toMinutes(i.time) >= nowMin - 30);
+      const date = new Date().toLocaleDateString(localeOf(l), { weekday: "long", day: "numeric", month: "long", timeZone: zone });
+      const head = l === "hi" ? `${user.displayName}, आज ${date} है।` : `${user.displayName}, ఈ రోజు ${date}.`;
+      if (!left.length) return `${head} ${l === "hi" ? "आज और कुछ तय नहीं है।" : "ఈ రోజు ఇంకేమీ లేదు."}`;
+      const list = left.slice(0, 4).map((i) => `${itemName(i, l)} ${sayTime(i.time, l)}`).join(", ");
+      return `${head} ${l === "hi" ? "आगे" : "తరువాత"}: ${list}${l === "hi" ? "।" : "."}`;
+    }
+    return dayRecap({
       name: user.displayName,
       zone,
       items,
@@ -88,6 +115,7 @@ export function useDay() {
       visits,
       todaysEntries,
     });
+  };
 
   return {
     items,
@@ -98,6 +126,8 @@ export function useDay() {
     add,
     remove,
     recap,
+    events,
+    addEvent,
     todaysEntries,
   };
 }
@@ -118,6 +148,8 @@ export function DayBlocks({
   editing?: boolean;
 }) {
   const { zone } = useDiarist();
+  const lang = useLang();
+  const tr = useT();
   const { items, states, next, mark, remove } = useDay();
   const now = nowMinutes(zone);
   // On Today, show only what is still ahead (max 4).
@@ -135,7 +167,7 @@ export function DayBlocks({
       <div className="recite-bar">
         <span className="txt">
           Nothing else planned today
-          <small>You can rest, or save a memory about your day.</small>
+          <small>{tr("canRest")}</small>
         </span>
       </div>
     );
@@ -159,13 +191,19 @@ export function DayBlocks({
               <Icon name={iconFor(it)} />
             </span>
             <span className="bt">
-              {it.title}
+              {itemName(it, lang)}
               <small>
                 {done
-                  ? "Done"
+                  ? tr("done")
                   : past
-                    ? "Earlier"
-                    : (it.detail ?? (it.kind === "routine" ? "Every day" : ""))}
+                    ? tr("earlier")
+                    : it.kind === "routine"
+                      ? tr("everyDay")
+                      : it.kind === "event"
+                        ? tr("youTold")
+                        : it.kind === "visit"
+                          ? tr("familyVisit")
+                          : ""}
               </small>
             </span>
             <span className="row">
@@ -180,7 +218,7 @@ export function DayBlocks({
               >
                 <Icon name="check" size={20} />
               </button>
-              {it.kind === "routine" && editing && (
+              {(it.kind === "routine" || it.kind === "event") && editing && (
                 <button
                   type="button"
                   className="tick"
@@ -200,6 +238,8 @@ export function DayBlocks({
 
 export default function MyDay() {
   const { zone } = useDiarist();
+  const lang = useLang();
+  const tr = useT();
   const { states, next, mark, add, recap } = useDay();
   const [adding, setAdding] = useState(false);
   const [time, setTime] = useState("11:00");
@@ -208,8 +248,8 @@ export default function MyDay() {
   return (
     <>
       <div className="page-head">
-        <h1>Today — {longDate(zone).replace(/ \d{4}$/, "")}</h1>
-        <SpeakButton id="day-recap" text={recap} label="Read my day to me" />
+        <h1>{new Date().toLocaleDateString(localeOf(lang), { weekday: "long", day: "numeric", month: "long", timeZone: zone })}</h1>
+        <SpeakButton id="day-recap" text={recap} label={tr("readMyDay")} />
       </div>
 
       <div className="split">
@@ -217,13 +257,13 @@ export default function MyDay() {
           {next ? (
             <section className="next-up" aria-labelledby="next-title">
               <span className="label">
-                <Icon name="clock" size={20} /> Next up
+                <Icon name="clock" size={20} /> {tr("next")}
               </span>
               <p className="what" id="next-title">
-                {next.title}
+                {itemName(next, lang)}
               </p>
               <p className="when">
-                {formatTime12(next.time)}
+                {lang === "en" ? formatTime12(next.time) : sayTime(next.time, lang)}
                 {next.detail ? ` · ${next.detail}` : ""}
                 {states[next.id]?.status === "later" ? " · reminded later" : ""}
               </p>
@@ -232,25 +272,25 @@ export default function MyDay() {
                   type="button"
                   onClick={() => mark(next.id, { status: "done" })}
                 >
-                  <Icon name="check" /> Done
+                  <Icon name="check" /> {tr("done")}
                 </button>
                 <button
                   type="button"
                   className="secondary"
                   onClick={() => mark(next.id, laterBy(30))}
                 >
-                  <Icon name="clock" /> Later
+                  <Icon name="clock" /> {tr("later")}
                 </button>
               </div>
             </section>
           ) : (
             <section className="next-up">
               <span className="label">
-                <Icon name="moon" size={20} /> All done
+                <Icon name="moon" size={20} /> {tr("allDone")}
               </span>
-              <p className="what">Nothing else today.</p>
+              <p className="what">{tr("nothingNext")}</p>
               <p className="when">
-                You can rest, or save a memory about your day.
+                {tr("canRest")}
               </p>
             </section>
           )}
@@ -265,10 +305,10 @@ export default function MyDay() {
                 setTitle("");
               }}
             >
-              <strong>Add to every day</strong>
+              <strong>{tr("addEveryDay")}</strong>
               <div className="row">
                 <label style={{ width: "9rem" }}>
-                  Time
+                  {tr("timeLabel")}
                   <input
                     type="time"
                     value={time}
@@ -277,7 +317,7 @@ export default function MyDay() {
                   />
                 </label>
                 <label className="grow">
-                  What
+                  {tr("whatLabel")}
                   <input
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
@@ -291,10 +331,10 @@ export default function MyDay() {
                   className="secondary"
                   onClick={() => setAdding(false)}
                 >
-                  Close
+                  {tr("close")}
                 </button>
                 <button type="submit" disabled={!title.trim()}>
-                  Add
+                  {tr("add")}
                 </button>
               </div>
             </form>
@@ -304,13 +344,13 @@ export default function MyDay() {
               className="secondary wide"
               onClick={() => setAdding(true)}
             >
-              <Icon name="plus" /> Add or change items
+              <Icon name="plus" /> {tr("editItems")}
             </button>
           )}
         </div>
 
         <section className="stack-sm">
-          <h2 className="col-title">Plan for today</h2>
+          <h2 className="col-title">{tr("planToday")}</h2>
           <DayBlocks editing={adding} />
         </section>
       </div>

@@ -7,7 +7,7 @@
 //
 // Privacy: nothing in here touches the network. One IndexedDB database per signed-in uid (account isolation).
 import seed from "@shared/fixtures/seedData.json";
-import type { DiaryEntry, Entity, InferenceSource, MemoryFact, RecallAnswer, RecallQuery } from "@shared/contracts/types";
+import type { DiaryEntry, Entity, InferenceSource, MemoryFact, RecallAnswer, RecallQuery } from "@contracts";
 import { newId } from "./time";
 
 export type WhenChoice = "now" | "today" | "yesterday" | "unknown";
@@ -87,18 +87,49 @@ export function namesOf(e: Entity): string[] {
 
 function mentions(text: string, name: string): boolean {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`\\b${escaped}\\b`, "i").test(text);
+  // Unicode-aware word edges so Telugu and Hindi names match too (\\b only knows ASCII).
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, "iu").test(text);
 }
 
 /** Entities whose confirmed name or alias appears in the text. */
+/** Everyday words people use for the same thing, plus singular/plural. Applied when matching only. */
+const SYNONYMS: string[][] = [
+  ["glasses", "specs", "spectacles", "eyeglasses", "reading glasses", "spects", "चश्मा", "चश्में", "ऐनक", "కళ్ళద్దాలు", "కళ్లద్దాలు", "అద్దాలు"],
+  ["keys", "key", "house keys", "car keys", "चाबी", "चाबियाँ", "चाबियां", "తాళాలు", "తాళం చెవి", "తాళంచెవి", "తాళంచెవులు"],
+  ["phone", "mobile", "cell phone", "cellphone", "smartphone", "फ़ोन", "फोन", "मोबाइल", "ఫోన్", "మొబైల్"],
+  ["wallet", "purse", "बटुआ", "पर्स", "పర్సు"],
+  ["remote", "tv remote", "remote control", "रिमोट", "రిమోట్"],
+  ["medicine", "medicines", "tablets", "pills", "दवा", "दवाई", "गोली", "మందులు", "మాత్రలు"],
+  ["television", "tv", "telly"],
+];
+function expandedNames(e: Entity): string[] {
+  const out = new Set<string>();
+  for (const n of namesOf(e)) {
+    out.add(n);
+    out.add(n.endsWith("s") ? n.slice(0, -1) : `${n}s`);
+    for (const group of SYNONYMS) if (group.includes(n)) group.forEach((g) => out.add(g));
+  }
+  return [...out].filter((n) => n.length > 1);
+}
+
 export function matchEntities(text: string, entities: Entity[]): Entity[] {
-  return entities.filter((e) => namesOf(e).some((n) => mentions(text, n)));
+  const direct = entities.filter((e) => namesOf(e).some((n) => mentions(text, n)));
+  if (direct.length) return direct;
+  return entities.filter((e) => expandedNames(e).some((n) => mentions(text, n)));
 }
 
 /** "My glasses are in the handbag." -> "in the handbag" */
 export function guessLocation(text: string): string {
   const m = text.match(/\b(in|on|under|inside|behind|beside|next to|near|at)\b\s+(.+?)[.!?]*$/i);
   return m ? `${m[1].toLowerCase()} ${m[2].trim()}` : "";
+}
+
+/** "my glasses are on the television" -> "glasses" (used when the on-device model isn't ready). */
+export function guessItem(text: string): string {
+  const m = text.match(/\b(?:my|the|our)\s+([a-z][a-z ]{1,30}?)\s+(?:is|are|was|were)\s+(?:not\s+|no longer\s+)?(?:in|on|under|inside|behind|beside|next to|near|at)\b/i);
+  if (m) return m[1].trim().toLowerCase();
+  const put = text.match(/\b(?:put|left|kept|placed)\s+(?:my|the|our)\s+([a-z][a-z ]{1,30}?)\s+(?:in|on|under|inside|behind|beside|next to|near|at)\b/i);
+  return put ? put[1].trim().toLowerCase() : "";
 }
 
 export function guessWhen(text: string): WhenChoice {

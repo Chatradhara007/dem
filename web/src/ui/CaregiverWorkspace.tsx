@@ -1,6 +1,6 @@
 // Three caregiver panels. Reads are live Firestore listeners; every write goes through the Anchor API (FastAPI).
 import { useEffect, useMemo, useState } from "react";
-import type { CheckInPreference, Occurrence, Proposal, SharedMemory, Task } from "@shared/contracts/types";
+import type { CheckInPreference, Occurrence, Proposal, SharedMemory, Task } from "@contracts";
 import { friendlyError } from "../services/errors";
 import { DEFAULT_ZONE, formatDate, formatDateTime, formatTime12, newId } from "../services/time";
 import { useApp } from "./context";
@@ -34,7 +34,7 @@ export function MemoryLibrary() {
   const [filter, setFilter] = useState<"all" | "approved" | "waiting">("all");
 
   const sorted = useMemo(() => {
-    const list = [...(rows ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const list = [...(rows ?? [])].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
     if (filter === "approved") return list.filter((m) => m.approvalStatus === "approved");
     if (filter === "waiting") return list.filter((m) => m.approvalStatus === "proposed" || m.approvalStatus === "revised");
     return list;
@@ -86,8 +86,7 @@ export function MemoryLibrary() {
               <option value="person">Person</option>
               <option value="place">Place</option>
               <option value="routine">Routine</option>
-              <option value="item">Item</option>
-              <option value="other">Other</option>
+              <option value="family">Family</option>
             </select>
           </label>
           <label>
@@ -153,7 +152,7 @@ export function MemoryLibrary() {
                     <p>{m.value}</p>
                   )}
                   <p className="small muted">
-                    {m.authorName} added this family memory · {formatDateTime(m.updatedAt)}
+                    {m.authorName} added this family memory{m.updatedAt ? ` · ${formatDateTime(m.updatedAt)}` : ""}
                   </p>
                   <div className="row wrap">
                     <span className={`pill pill-${m.approvalStatus}`}>{STATUS_TEXT[m.approvalStatus]}</span>
@@ -425,7 +424,7 @@ export function SharedPlans() {
       [...(proposals ?? [])]
         .sort((a, b) => `${a.startDate}${a.scheduledTime}`.localeCompare(`${b.startDate}${b.scheduledTime}`))
         .map((p) => {
-          const task = tasks?.find((t) => t.proposalId === p.id);
+          const task = tasks?.find((t) => taskMatches(t, p));
           const occ = task ? occurrences?.find((o) => o.taskId === task.id) : undefined;
           return { p, occ };
         }),
@@ -462,7 +461,7 @@ export function SharedPlans() {
                   <p className="small">
                     {formatDate(p.startDate)} at {formatTime12(p.scheduledTime)} <span className="muted">({p.zone})</span>
                   </p>
-                  {p.source.originalText && <p className="small muted">From the message: “{p.source.originalText}”</p>}
+                  {sourceText(p.source) && <p className="small muted">From the message: “{sourceText(p.source)}”</p>}
                 </div>
                 <span className={`pill ${s.cls}`} aria-live="polite">
                   {s.text}
@@ -525,4 +524,15 @@ export default function CaregiverWorkspace() {
       </div>
     </section>
   );
+}
+
+function sourceText(src: string): string {
+  return !src || src === "manual" || src === "family-message" ? "" : src;
+}
+
+/** FastAPI's task doc has no proposalId field; it copies the proposal's title, date, time and recipient. */
+function taskMatches(t: Task, p: Proposal): boolean {
+  const pid = (t as Task & { proposalId?: string }).proposalId;
+  if (pid) return pid === p.id;
+  return t.recipientId === p.recipientId && t.title === p.title && t.startDate === p.startDate && t.scheduledTime === p.scheduledTime;
 }

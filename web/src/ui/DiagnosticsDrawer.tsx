@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { NanoStatus } from "@shared/contracts/types";
+import type { NanoStatus } from "@contracts";
 import { subscribeInference, type InferenceRecord } from "../services/inferenceLog";
 import { installLocalSpeech, localSpeechStatus, type LocalSpeechStatus } from "../speech/webSpeech";
 import { useApp } from "./context";
@@ -159,8 +159,8 @@ export default function DiagnosticsDrawer({ open, onClose }: { open: boolean; on
                   <td>{new Date(r.at).toLocaleTimeString()}</td>
                   <td>{r.feature}</td>
                   <td>
-                    <SourceBadge source={r.source} />
-                    {!r.ok && <span className="small error"> failed{r.note ? `: ${r.note}` : ""}</span>}
+                    {r.ok ? <SourceBadge source={r.source} /> : <span className="badge badge-warn">Failed</span>}
+                    {!r.ok && <span className="small error" style={{ display: "block", wordBreak: "break-word" }}>{/app.?check/i.test(r.note ?? "") ? "App Check rejected this browser. Register the debug token (see console) in Firebase → App Check → Manage debug tokens." : r.note}</span>}
                   </td>
                   <td>{r.ms}</td>
                 </tr>

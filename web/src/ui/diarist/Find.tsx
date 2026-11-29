@@ -6,7 +6,7 @@ import type {
   Entity,
   MemoryFact,
   RecallAnswer,
-} from "@shared/contracts/types";
+} from "@contracts";
 import type { EntityCandidate } from "../../services";
 import { formatDateTime } from "../../services/time";
 import { speak, stopSpeaking } from "../../speech/webSpeech";

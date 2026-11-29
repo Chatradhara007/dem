@@ -2,12 +2,12 @@
 // Words, audio and photos stay in this browser. Understanding the words uses the
 // on-device model only; if it isn't ready we fall back to simple local rules, never the cloud.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { Entity } from "@shared/contracts/types";
+import type { Entity } from "@contracts";
 import type { EntityCandidate } from "../../services";
-import { guessLocation, guessWhen, matchEntities, namesOf, type WhenChoice } from "../../services/localDiary";
+import { guessItem, guessLocation, guessWhen, matchEntities, namesOf, type WhenChoice } from "../../services/localDiary";
 import { shrinkPhoto } from "../../services/media";
 import { formatDuration, startRecording, canRecord, type RecorderHandle, type Recording } from "../../speech/recorder";
-import { listenLocally, localSpeechStatus, stopSpeaking, type ListenHandle } from "../../speech/webSpeech";
+import { ensureLocalSpeech, listenLocally, localSpeechStatus, stopSpeaking, type ListenHandle } from "../../speech/webSpeech";
 import { useApp } from "../context";
 import { Icon } from "../icons";
 import SourceBadge from "../SourceBadge";
@@ -172,12 +172,20 @@ function VoiceStep({ onNext }: { onNext: (r: Recording, transcript: string) => v
   async function start() {
     setMsg(null);
     stopSpeaking();
+    // First time: download Chrome's on-device speech pack so the words are written down too.
+    let words = canTranscribe;
+    if (!words) {
+      setMsg("Getting voice ready on this computer (one time only)…");
+      words = await ensureLocalSpeech();
+      setCanTranscribe(words);
+      setMsg(null);
+    }
     try {
       rec.current = await startRecording(setLevel);
       started.current = Date.now();
       setElapsed(0);
       setState("recording");
-      if (canTranscribe) {
+      if (words) {
         // Words are recognised on this device (processLocally) while the audio records.
         try {
           listen.current = listenLocally({
@@ -350,12 +358,19 @@ function Review({ draft, onEdit }: { draft: Draft; onEdit: (t: string) => void }
         const m = matchEntities(t, entities).filter((e) => e.kind !== "person");
         if (m.length === 1) eid = m[0].id;
       }
+      // No model and no known item: take the item name from the sentence ("my glasses are on ...").
+      const mention = parsed?.entityMention || guessItem(t);
+      if (!eid && mention) {
+        const known = entities.find((e) => e.kind !== "person" && namesOf(e).includes(mention.toLowerCase()));
+        if (known) eid = known.id;
+        else setNewName(mention);
+      }
       setRoute(parsed ? "ON_DEVICE" : "NONE");
       setEntityId(eid || NEW);
       setLocation(loc);
       setWhen(w);
       setAlias(al);
-      setIsPlace(Boolean(loc && (eid || parsed?.entityMention)));
+      setIsPlace(Boolean(loc && (eid || mention)));
     })();
     return () => {
       alive = false;
@@ -363,8 +378,8 @@ function Review({ draft, onEdit }: { draft: Draft; onEdit: (t: string) => void }
   }, [text, editing, entities, backend]);
 
   async function save() {
-    const words = text.trim() || (draft.recording ? "Voice note" : draft.photo ? "Photo" : "");
-    if (!words) return setError("Add a few words first.");
+    const words = text.trim() || (draft.photo && !draft.recording ? "Photo" : "");
+    if (!words) return setError("Add a few words, like “my glasses are on the table”, so you can find this later.");
     if (isPlace && entityId === NEW && !newName.trim()) return setError("Say what the item is, for example “umbrella”.");
     setBusy(true);
     setError(null);

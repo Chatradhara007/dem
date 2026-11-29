@@ -28,6 +28,9 @@ export function friendlyError(err: unknown): string {
     case "NOT_FOUND":
       return "That item no longer exists.";
   }
+  if (/app.?check/i.test(e?.message ?? "")) {
+    return "This browser isn't verified by App Check yet. In development: copy the debug token from the browser console into Firebase → App Check → Manage debug tokens, then reload.";
+  }
   if (e instanceof TypeError || /fetch/i.test(e?.message ?? "")) {
     return "Can't reach the Anchor server. Check your connection; nothing was sent.";
   }

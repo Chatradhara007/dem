@@ -1,7 +1,7 @@
 // Family workspace (contributor role): desktop-first, sidebar navigation.
 // Everything here is shared with the family circle; the diarist's private diary never appears.
 import { useEffect, useState } from "react";
-import type { CheckInPreference, Proposal, SharedMemory } from "@shared/contracts/types";
+import type { CheckInPreference, Proposal, SharedMemory } from "@contracts";
 import { formatTime12 } from "../../services/time";
 import { relativeDay } from "../../speech/recite";
 import { CheckInPrefs, MemoryLibrary, SharedPlans } from "../CaregiverWorkspace";

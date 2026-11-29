@@ -5,7 +5,10 @@ import path from "node:path";
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: { "@shared": path.resolve(__dirname, "../shared") },
+    alias: {
+      "@shared": path.resolve(__dirname, "../shared"),
+      "@contracts": path.resolve(__dirname, "src/contracts.ts"),
+    },
   },
   server: {
     port: 5173,

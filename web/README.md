@@ -11,7 +11,7 @@ npm install
 npm run dev                  # http://localhost:5173
 ```
 
-Sign in as `anya@anchor-demo.test` (family contributor) or `rama@anchor-demo.test` (diarist). In fixture mode any password works.
+Sign in as `guardian@anchor-demo.test` (Anya, family contributor) or `diarist@anchor-demo.test` (Rama, diarist). Live password: ask the team (not committed). In fixture mode any password works.
 
 ## What's here
 

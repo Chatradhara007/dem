@@ -8,7 +8,7 @@ import type {
   Proposal,
   SharedMemory,
   Task,
-} from "@shared/contracts/types";
+} from "@contracts";
 import { chromeNanoStatus, chromePrepareNano } from "./chromeNano";
 import { AppApiError } from "./errors";
 import { timed } from "./inferenceLog";
@@ -117,7 +117,7 @@ export function createFixtureBackend(): Backend {
       async signIn(email) {
         await wait(200);
         const m = seed.members.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
-        if (!m) throw new AppApiError(401, "UNAUTHENTICATED", "Use rama@anchor-demo.test or anya@anchor-demo.test in fixture mode.");
+        if (!m) throw new AppApiError(401, "UNAUTHENTICATED", "Use diarist@anchor-demo.test or guardian@anchor-demo.test in fixture mode.");
         setUser({ uid: m.uid, email: m.email, displayName: m.displayName, role: m.role as "diarist" | "contributor" });
       },
       async signOut() {
@@ -161,6 +161,7 @@ export function createFixtureBackend(): Backend {
           recipientId: body.recipientId,
           category: body.category,
           value: body.value.trim(),
+          source: `${u.displayName} added this family memory`,
           photoUrl: body.photoUrl,
           approvalStatus: "proposed",
           revision: 1,
@@ -217,7 +218,7 @@ export function createFixtureBackend(): Backend {
           zone: body.zone,
           status: "pending",
           revision: 1,
-          source: body.source,
+          source: body.source.originalText || body.source.kind,
           updatedAt: now(),
         };
         store.proposals.set(p.id, p as unknown as Record<string, unknown>);
@@ -233,7 +234,8 @@ export function createFixtureBackend(): Backend {
         const rev = existing?.revision ?? 0;
         if (rev !== body.baseRevision) throw new AppApiError(409, "CONFLICT_REVISION_MISMATCH", "Preference changed");
         const { baseRevision: _ignored, ...rest } = body;
-        const next: CheckInPreference = { ...rest, recipientId, revision: rev + 1, updatedBy: u.uid, updatedAt: now() };
+        void u;
+        const next: CheckInPreference = { ...rest, id: recipientId, recipientId, revision: rev + 1, updatedAt: now() };
         store.preferences.set(recipientId, next as unknown as Record<string, unknown>);
         emit("preferences");
         return next;
@@ -274,13 +276,30 @@ export function createFixtureBackend(): Backend {
         const taskId = `task-${proposalId}`;
         const occId = `occ-${proposalId}`;
         store.proposals.set(proposalId, { ...p, status: "accepted", revision: p.revision + 1, updatedAt: now() } as unknown as Record<string, unknown>);
-        const task: Task = { id: taskId, circleId, proposalId, title: p.title, recipientId: p.recipientId, status: "accepted", revision: 1 };
+        // Same shape FastAPI writes (Role 1): the task copies the proposal's fields.
+        const task: Task = {
+          id: taskId,
+          circleId,
+          authorId: p.authorId,
+          recipientId: p.recipientId,
+          title: p.title,
+          startDate: p.startDate,
+          scheduledTime: p.scheduledTime,
+          zone: p.zone,
+          source: p.source,
+          status: "accepted",
+          revision: 1,
+          updatedAt: now(),
+        };
         store.tasks.set(taskId, task as unknown as Record<string, unknown>);
         const occ: Occurrence = {
           id: occId,
           taskId,
           scheduledAt: `${p.startDate}T${p.scheduledTime}:00`,
           status: "scheduled",
+          acknowledgedAt: null,
+          doneAt: null,
+          snoozeUntil: null,
           revision: 1,
         };
         store.occurrences.set(occId, occ as unknown as Record<string, unknown>);
@@ -296,8 +315,8 @@ export function createFixtureBackend(): Backend {
         if (!o) return;
         const next: Occurrence =
           action === "done"
-            ? { ...o, previousStatus: o.status, status: "done", doneAt: now(), revision: o.revision + 1 }
-            : { ...o, status: o.previousStatus ?? "scheduled", previousStatus: undefined, doneAt: undefined, revision: o.revision + 1 };
+            ? { ...o, status: "done", doneAt: now(), revision: o.revision + 1 }
+            : { ...o, status: o.acknowledgedAt ? "acknowledged" : "scheduled", doneAt: null, revision: o.revision + 1 };
         store.occurrences.set(occurrenceId, next as unknown as Record<string, unknown>);
         emit("occurrences");
       },

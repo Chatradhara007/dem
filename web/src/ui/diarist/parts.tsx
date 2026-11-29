@@ -1,7 +1,7 @@
 // Small building blocks shared by the diarist screens.
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { formatDuration } from "../../speech/recorder";
-import { canSpeak, listenLocally, localSpeechStatus, speak, stopSpeaking, subscribeSpeaking, type ListenHandle } from "../../speech/webSpeech";
+import { canListenOnline, canSpeak, listenLocally, localSpeechStatus, onlineSpeechAllowed, speak, stopSpeaking, subscribeSpeaking, type ListenHandle } from "../../speech/webSpeech";
 import { Icon } from "../icons";
 
 /** Object URL for a Blob, revoked when the blob changes or the component unmounts. */
@@ -109,13 +109,20 @@ export function AudioPill({ blob, peaks, durationMs }: { blob: Blob; peaks?: num
 /** Mic for short spoken questions. Only shown when Chrome can listen on this device. */
 export function AskMic({ onText, onFinal }: { onText: (t: string) => void; onFinal?: (t: string) => void }) {
   const [ready, setReady] = useState(false);
+  const [online, setOnline] = useState(false);
   const [listening, setListening] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const handle = useRef<ListenHandle | null>(null);
   const last = useRef("");
 
   useEffect(() => {
-    localSpeechStatus().then((s) => setReady(s === "available"));
+    localSpeechStatus().then((s) => {
+      if (s === "available") return setReady(true);
+      if (onlineSpeechAllowed() && canListenOnline()) {
+        setOnline(true);
+        setReady(true);
+      }
+    });
     return () => handle.current?.stop();
   }, []);
 
@@ -127,11 +134,18 @@ export function AskMic({ onText, onFinal }: { onText: (t: string) => void; onFin
     stopSpeaking();
     last.current = "";
     try {
+      let quiet: number | undefined;
+      const wait = (ms: number) => {
+        window.clearTimeout(quiet);
+        quiet = window.setTimeout(() => handle.current?.stop(), ms);
+      };
       handle.current = listenLocally({
-        onText: (t, isFinal) => {
+        online,
+        continuous: true,
+        onText: (t) => {
           last.current = t;
           onText(t);
-          if (isFinal) handle.current?.stop();
+          wait(2600); // stop only after a real pause, not mid-sentence
         },
         onEnd: () => {
           setListening(false);
@@ -143,6 +157,7 @@ export function AskMic({ onText, onFinal }: { onText: (t: string) => void; onFin
         },
       });
       setListening(true);
+      wait(9000);
     } catch (err) {
       setMsg((err as Error).message);
     }
