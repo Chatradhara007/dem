@@ -1,10 +1,10 @@
 import type { PropsWithChildren } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewProps } from 'react-native';
 
-export const colors = { ink: '#102748', muted: '#445974', blue: '#1856a0', line: '#b7cbe2', mist: '#e5effc', paper: '#f9fbff', white: '#ffffff' };
+export const colors = { ink: '#172c42', muted: '#4c6277', blue: '#22557d', line: '#d8e3e9', mist: '#e7f0f6', paper: '#f5f8fa', white: '#ffffff' };
 
-export function Screen({ children }: PropsWithChildren) {
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}>{children}</ScrollView>;
+export function Screen({ children, contentContainerStyle, ...props }: ScrollViewProps) {
+  return <ScrollView keyboardShouldPersistTaps="handled" {...props} style={[styles.scroll, props.style]} contentContainerStyle={[styles.screen, contentContainerStyle]}>{children}</ScrollView>;
 }
 
 export function Heading({ children }: PropsWithChildren) {
@@ -27,9 +27,10 @@ export function Action({ label, onPress, primary, disabled }: { label: string; o
 }
 
 export const styles = StyleSheet.create({
-  screen: { padding: 16, paddingBottom: 36, gap: 11, flexGrow: 1, backgroundColor: colors.paper },
+  scroll: { flex: 1, backgroundColor: colors.paper },
+  screen: { width: '100%', maxWidth: 620, alignSelf: 'center', padding: 18, paddingBottom: 40, gap: 13, flexGrow: 1 },
   fieldLabel: { color: colors.ink, fontSize: 15, fontWeight: '700' },
-  heading: { color: colors.ink, fontSize: 30, fontWeight: '700', lineHeight: 38 },
+  heading: { color: colors.ink, fontFamily: 'serif', fontSize: 30, fontWeight: '700', lineHeight: 38 },
   body: { color: colors.ink, fontSize: 17, lineHeight: 25 },
   card: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 18, padding: 18, gap: 12 },
   button: { minHeight: 54, justifyContent: 'center', borderWidth: 1, borderColor: colors.line, backgroundColor: colors.mist, borderRadius: 12, padding: 13 },

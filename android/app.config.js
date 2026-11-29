@@ -12,6 +12,7 @@ module.exports = {
   },
   plugins: [
     'expo-router',
+    'expo-font',
     'expo-sqlite',
     ['expo-audio', { microphonePermission: 'Allow Anchor to record a voice memory.' }],
     ['expo-image-picker', {
