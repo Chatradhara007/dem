@@ -412,24 +412,20 @@ ul.plain {
 .d-shell {
   min-height: 100dvh;
   display: flex;
-  justify-content: center;
   background:
-    radial-gradient(1200px 500px at 50% -200px, #dbe7fd 0%, transparent 70%),
+    radial-gradient(1200px 500px at 60% -200px, #dbe7fd 0%, transparent 70%),
     var(--bg);
 }
 .d-app {
-  width: 100%;
-  max-width: 560px;
+  flex: 1;
+  min-width: 0;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: #f8fafe;
   position: relative;
 }
-@media (min-width: 640px) {
-  .d-app {
-    box-shadow: var(--shadow-lg);
-  }
+.d-side {
+  display: none;
 }
 .d-top {
   position: sticky;
@@ -439,7 +435,7 @@ ul.plain {
   align-items: center;
   gap: 0.5rem;
   padding: 0.65rem 0.9rem 0.65rem 1.1rem;
-  background: rgba(248, 250, 254, 0.88);
+  background: rgba(240, 245, 252, 0.88);
   backdrop-filter: saturate(1.4) blur(10px);
   border-bottom: 1px solid transparent;
 }
@@ -498,7 +494,6 @@ ul.plain {
   left: 50%;
   transform: translateX(-50%);
   width: 100%;
-  max-width: 560px;
   z-index: 30;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -630,6 +625,7 @@ ul.plain {
   gap: 0.8rem;
 }
 .tile {
+  box-shadow: inset 0 0 0 1px rgba(29, 95, 216, 0.06);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -638,7 +634,7 @@ ul.plain {
   min-height: 150px;
   padding: 1.1rem;
   border-radius: var(--r-xl);
-  background: var(--tint);
+  background: #dfe9fc;
   color: var(--brand-strong);
   text-align: left;
   font-size: 1.35rem;
@@ -646,7 +642,7 @@ ul.plain {
   line-height: 1.15;
 }
 .tile:hover:not(:disabled) {
-  background: var(--tint-2);
+  background: #d2e1fb;
 }
 .tile .tile-ic {
   width: 52px;
@@ -854,7 +850,7 @@ ul.plain {
 }
 .sheet {
   width: 100%;
-  max-width: 560px;
+  max-width: 640px;
   max-height: 92dvh;
   overflow: auto;
   background: #f8fafe;
@@ -1565,7 +1561,7 @@ ul.plain {
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 1.6rem);
-  max-width: 528px;
+  max-width: 480px;
   z-index: 90;
   background: var(--surface);
   border-radius: var(--r-lg);
@@ -1828,6 +1824,9 @@ ul.plain {
   color: var(--ink);
   min-height: 120px;
   align-content: start;
+  justify-content: stretch;
+  justify-items: start;
+  align-items: start;
 }
 button.stat:hover:not(:disabled) {
   background: #fbfcff;
@@ -1972,4 +1971,267 @@ table.log td {
   text-align: left;
   padding: 0.35rem;
   border-bottom: 1px solid var(--line);
+}
+
+
+/* ====================================================================
+   Diarist app — layout helpers shared by phone and desktop
+   ==================================================================== */
+.home-hero {
+  display: grid;
+  gap: 1rem;
+}
+.home-actions {
+  display: grid;
+  gap: 0.8rem;
+}
+.split {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+.narrow {
+  width: 100%;
+  max-width: 780px;
+}
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.page-head h1 {
+  font-size: 1.9rem;
+}
+.col-title {
+  font-size: 1.15rem;
+}
+.people-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+.blocks.compact .block {
+  min-height: 60px;
+  padding: 0.5rem 0.7rem;
+}
+.blocks.compact .bi {
+  width: 38px;
+  height: 38px;
+}
+.desktop-only {
+  display: none;
+}
+
+/* ====================================================================
+   Desktop web app (>= 900px): sidebar, wide multi-column screens
+   ==================================================================== */
+@media (min-width: 900px) {
+  .mobile-only,
+  .d-nav {
+    display: none !important;
+  }
+  .desktop-only {
+    display: initial;
+  }
+  .d-side {
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    width: 280px;
+    flex: none;
+    padding: 1.4rem 1rem;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+  }
+  .d-side .brand {
+    font-size: 1.5rem;
+    padding: 0 0.4rem;
+  }
+  .side-save {
+    min-height: 60px;
+    border-radius: var(--r-lg);
+    font-size: 1.1rem;
+    box-shadow: 0 8px 22px rgba(29, 95, 216, 0.28);
+  }
+  .d-side nav {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .d-side nav button,
+  .side-foot > button {
+    justify-content: flex-start;
+    gap: 0.85rem;
+    background: transparent;
+    color: var(--ink-2);
+    min-height: 54px;
+    font-size: 1.05rem;
+    border-radius: var(--r);
+  }
+  .d-side nav button:hover:not(:disabled),
+  .side-foot > button:hover:not(:disabled) {
+    background: var(--tint);
+  }
+  .d-side nav button[aria-current="page"],
+  .side-foot > button[aria-current="page"] {
+    background: var(--tint);
+    color: var(--brand-strong);
+  }
+  .side-foot {
+    margin-top: auto;
+    display: grid;
+    gap: 0.4rem;
+  }
+  .side-foot .privacy-pill {
+    justify-self: start;
+    margin: 0 0.4rem 0.4rem;
+  }
+  .side-foot .me {
+    display: flex;
+    gap: 0.7rem;
+    align-items: center;
+    padding: 0.5rem 0.4rem;
+    font-weight: 700;
+  }
+  .side-foot .me small {
+    display: block;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .d-top {
+    padding: 0.9rem clamp(1.5rem, 3vw, 3rem);
+    min-height: 64px;
+  }
+  .d-top h1,
+  .d-top .title {
+    font-size: 1.5rem;
+  }
+  .d-main {
+    padding: 0.5rem clamp(1.5rem, 3vw, 3rem) 3rem;
+    gap: 1.5rem;
+    width: 100%;
+    max-width: 1280px;
+  }
+
+  /* Today */
+  .home-hero.has-card {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 1.5rem;
+    align-items: end;
+  }
+  .greeting .date {
+    font-size: 3.2rem;
+    white-space: nowrap;
+  }
+  .next-card {
+    min-height: 120px;
+    padding: 1.3rem 1.4rem;
+  }
+  .next-card .what {
+    font-size: 1.5rem;
+  }
+  .home-actions {
+    grid-template-columns: 1.35fr 1.35fr 1fr 1fr 1fr;
+    gap: 1rem;
+  }
+  .home-actions > .tiles,
+  .home-actions > .mini-tiles {
+    display: contents;
+  }
+  .home-actions .tile {
+    min-height: 180px;
+  }
+  .home-actions .mini-tiles .tile {
+    min-height: 180px;
+    font-size: 1.2rem;
+    border-radius: var(--r-xl);
+  }
+  .home-actions .mini-tiles .tile .tile-ic {
+    width: 56px;
+    height: 56px;
+  }
+  .home-actions .tile.primary,
+  .home-actions .tiles > .tile {
+    font-size: 1.55rem;
+  }
+  .split {
+    grid-template-columns: 1fr 1fr;
+    gap: 1.6rem;
+  }
+  .section-head {
+    margin-top: 0;
+  }
+
+  /* Diary */
+  .timeline {
+    max-width: 920px;
+  }
+  .entry-card .thumb {
+    width: 120px;
+    height: 90px;
+  }
+  .entry-card .snippet {
+    font-size: 1.15rem;
+  }
+  .chips {
+    max-width: 920px;
+  }
+  .page {
+    padding: 2.2rem 2.2rem 2rem 3.4rem;
+    min-height: 460px;
+  }
+  .page .page-text {
+    font-size: 1.7rem;
+  }
+
+  /* Find */
+  .search-box {
+    max-width: 920px;
+  }
+  .search-box input {
+    font-size: 1.3rem;
+  }
+  .answer-card .big {
+    font-size: 2rem;
+  }
+
+  /* My day */
+  .next-up .what {
+    font-size: 2.4rem;
+  }
+
+  /* Save: centred dialog instead of a bottom sheet */
+  .sheet-backdrop {
+    align-items: center;
+    padding: 2rem;
+  }
+  .sheet {
+    border-radius: var(--r-xl);
+    max-height: 88dvh;
+    padding: 1rem 1.6rem 1.6rem;
+    box-shadow: var(--shadow-lg);
+  }
+  .sheet .grabber {
+    display: none;
+  }
+  .toast {
+    bottom: 2rem;
+  }
+  .reminder {
+    left: auto;
+    right: 1.5rem;
+    top: 1.5rem;
+    transform: none;
+    animation: none;
+  }
+}
+@media (min-width: 1280px) {
+  .split {
+    grid-template-columns: 1.1fr 1fr;
+  }
 }

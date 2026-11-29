@@ -1,6 +1,11 @@
 // The diarist's app: Today / Diary / Save / Find / My day, plus Help, Call family, Settings.
 import { useEffect, useState } from "react";
-import { inQuietHours, nowMinutes, toMinutes, type DayItem } from "../../services/dayPlan";
+import {
+  inQuietHours,
+  nowMinutes,
+  toMinutes,
+  type DayItem,
+} from "../../services/dayPlan";
 import { formatTime12, todayInZone } from "../../services/time";
 import { reminderLine } from "../../speech/recite";
 import { speak, stopSpeaking } from "../../speech/webSpeech";
@@ -46,7 +51,7 @@ const TITLES: Partial<Record<Screen["name"], string>> = {
 };
 
 function Shell() {
-  const { backend } = useApp();
+  const { backend, user } = useApp();
   const { screen, go, captureOpen, openCapture } = useDiarist();
   const [diagOpen, setDiagOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -70,7 +75,12 @@ function Shell() {
   useEffect(() => () => stopSpeaking(), [screen]);
 
   const isHome = screen.name === "home";
-  const back: Screen | null = screen.name === "entry" ? { name: "diary" } : isHome ? null : { name: "home" };
+  const back: Screen | null =
+    screen.name === "entry"
+      ? { name: "diary" }
+      : isHome
+        ? null
+        : { name: "home" };
 
   const nav: { s: Screen; icon: IconName; label: string }[] = [
     { s: { name: "home" }, icon: "home", label: "Today" },
@@ -78,38 +88,111 @@ function Shell() {
     { s: { name: "find" }, icon: "search", label: "Find" },
     { s: { name: "day" }, icon: "calendar", label: "My day" },
   ];
-  const current = (n: Screen["name"]) => screen.name === n || (n === "diary" && screen.name === "entry");
+  const sideNav: { s: Screen; icon: IconName; label: string }[] = [
+    ...nav,
+    { s: { name: "help" }, icon: "help", label: "Help me" },
+    { s: { name: "family" }, icon: "phone", label: "Call family" },
+  ];
+  const current = (n: Screen["name"]) =>
+    screen.name === n || (n === "diary" && screen.name === "entry");
 
   return (
     <div className="d-shell">
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <aside className="d-side" aria-label="Anchor">
+        <span className="brand">
+          <Icon name="anchor" size={30} /> Anchor
+        </span>
+        <button
+          type="button"
+          className="side-save"
+          onClick={() => openCapture()}
+        >
+          <Icon name="plus" size={26} /> Save a memory
+        </button>
+        <nav aria-label="Main">
+          {sideNav.map((n) => (
+            <button
+              key={n.label}
+              type="button"
+              aria-current={current(n.s.name) ? "page" : undefined}
+              onClick={() => go(n.s)}
+            >
+              <Icon name={n.icon} />
+              {n.label}
+            </button>
+          ))}
+        </nav>
+        <div className="side-foot">
+          <span className="privacy-pill">
+            <Icon name="lock" size={14} /> Your diary stays on this device
+          </span>
+          <button
+            type="button"
+            aria-current={screen.name === "settings" ? "page" : undefined}
+            onClick={() => go({ name: "settings" })}
+          >
+            <Icon name="settings" /> Settings
+          </button>
+          <div className="me">
+            <span className="avatar">{user.displayName[0]}</span>
+            <span className="grow">
+              {user.displayName}
+              <small>{backend.mode === "live" ? "Live" : "Demo data"}</small>
+            </span>
+          </div>
+        </div>
+      </aside>
       <div className="d-app">
-        <a className="skip-link" href="#main">
-          Skip to content
-        </a>
         <header className={`d-top ${scrolled ? "scrolled" : ""}`}>
           {back ? (
             <>
-              <button type="button" className="icon-btn" aria-label="Back" onClick={() => go(back)}>
+              <button
+                type="button"
+                className={`icon-btn ${screen.name === "entry" ? "" : "mobile-only"}`}
+                aria-label="Back"
+                onClick={() => go(back)}
+              >
                 <Icon name="back" />
               </button>
               <h1 className="title">{TITLES[screen.name]}</h1>
             </>
           ) : (
-            <span className="brand" style={{ flex: 1 }}>
-              <Icon name="anchor" size={28} /> Anchor
-            </span>
+            <>
+              <span className="brand mobile-only" style={{ flex: 1 }}>
+                <Icon name="anchor" size={28} /> Anchor
+              </span>
+              <span className="desktop-only title" style={{ flex: 1 }} />
+            </>
           )}
           {!online && <span className="badge badge-offline">Offline</span>}
-          {backend.mode === "fixtures" && isHome && <span className="badge badge-fixture">Demo data</span>}
-          <span className="privacy-pill" title="Your diary never leaves this device">
+          {backend.mode === "fixtures" && isHome && (
+            <span className="badge badge-fixture">Demo data</span>
+          )}
+          <span
+            className="privacy-pill mobile-only"
+            title="Your diary never leaves this device"
+          >
             <Icon name="lock" size={14} /> Private
           </span>
-          <button type="button" className="icon-btn" aria-label="Settings" onClick={() => go({ name: "settings" })}>
+          <button
+            type="button"
+            className="icon-btn mobile-only"
+            aria-label="Settings"
+            onClick={() => go({ name: "settings" })}
+          >
             <Icon name="settings" />
           </button>
         </header>
 
-        <main id="main" className="d-main" key={screen.name === "entry" ? `entry-${screen.id}` : screen.name} tabIndex={-1}>
+        <main
+          id="main"
+          className="d-main"
+          key={screen.name === "entry" ? `entry-${screen.id}` : screen.name}
+          tabIndex={-1}
+        >
           {screen.name === "home" && <Home />}
           {screen.name === "diary" && <Diary />}
           {screen.name === "entry" && <EntryPage id={screen.id} />}
@@ -117,24 +200,41 @@ function Shell() {
           {screen.name === "day" && <MyDay />}
           {screen.name === "help" && <HelpMe />}
           {screen.name === "family" && <CallFamily />}
-          {screen.name === "settings" && <Settings onDiagnostics={() => setDiagOpen(true)} />}
+          {screen.name === "settings" && (
+            <Settings onDiagnostics={() => setDiagOpen(true)} />
+          )}
         </main>
 
-        <nav className="d-nav" aria-label="Main">
+        <nav className="d-nav" aria-label="Main (mobile)">
           {nav.slice(0, 2).map((n) => (
-            <button key={n.label} type="button" aria-current={current(n.s.name) ? "page" : undefined} onClick={() => go(n.s)}>
+            <button
+              key={n.label}
+              type="button"
+              aria-current={current(n.s.name) ? "page" : undefined}
+              onClick={() => go(n.s)}
+            >
               <Icon name={n.icon} />
               {n.label}
             </button>
           ))}
           <span className="nav-save-wrap">
-            <button type="button" className="nav-save" aria-label="Save a memory" onClick={() => openCapture()}>
+            <button
+              type="button"
+              className="nav-save"
+              aria-label="Save a memory"
+              onClick={() => openCapture()}
+            >
               <Icon name="plus" size={30} />
             </button>
             Save
           </span>
           {nav.slice(2).map((n) => (
-            <button key={n.label} type="button" aria-current={current(n.s.name) ? "page" : undefined} onClick={() => go(n.s)}>
+            <button
+              key={n.label}
+              type="button"
+              aria-current={current(n.s.name) ? "page" : undefined}
+              onClick={() => go(n.s)}
+            >
               <Icon name={n.icon} />
               {n.label}
             </button>
@@ -165,8 +265,10 @@ function Reminders() {
       for (const it of items) {
         const st = states[it.id];
         if (st?.status === "done") continue;
-        const laterDue = st?.status === "later" && Date.parse(st.until) <= Date.now();
-        const onTime = now >= toMinutes(it.time) && now <= toMinutes(it.time) + 1 && !st;
+        const laterDue =
+          st?.status === "later" && Date.parse(st.until) <= Date.now();
+        const onTime =
+          now >= toMinutes(it.time) && now <= toMinutes(it.time) + 1 && !st;
         if (!onTime && !laterDue) continue;
         const key = `anchor-fired-${user.uid}-${today}-${it.id}-${laterDue && st?.status === "later" ? st.until : "t"}`;
         try {
