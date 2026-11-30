@@ -1,4 +1,4 @@
-import { useAudioRecorder, useAudioRecorderState, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
+import { requestRecordingPermissionsAsync } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -17,8 +17,6 @@ export default function Capture() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const db = useSQLiteContext();
   const { account } = useShared();
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const { isRecording, durationMillis } = useAudioRecorderState(recorder, 200);
   const [note, setNote] = useState('');
   const [eventTime, setEventTime] = useState('');
   const draftId = useRef<string | null>(null);
@@ -27,7 +25,7 @@ export default function Capture() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [review, setReview] = useState(false);
   const [savedId, setSavedId] = useState<string | null>(null);
-  const [showAttachments, setShowAttachments] = useState(false);
+  const [showPhotoOptions, setShowPhotoOptions] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [showReviewOptions, setShowReviewOptions] = useState(false);
   const [message, setMessage] = useState('');
@@ -38,7 +36,6 @@ export default function Capture() {
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const locked = useRef(false);
   const active = useRef(false);
-  const recordingUri = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -85,28 +82,6 @@ export default function Capture() {
     if (result.canceled) return;
     const asset = result.assets[0];
     setAttachments(items => [...items, { kind: 'photo', uri: asset.uri, name: asset.fileName ?? asset.uri.split('/').pop() ?? 'photo.jpg' }]);
-  }
-
-  async function record() {
-    if (recorder.isRecording) {
-      await recorder.stop();
-      const uri = recorder.uri ?? recordingUri.current;
-      recordingUri.current = null;
-      if (!uri) throw new Error('Recorder did not return a file');
-      setAttachments(items => [...items.filter(item => item.kind !== 'audio'), { kind: 'audio', uri, name: 'Voice recording.m4a' }]);
-      setMessage('Voice note attached. Play it below or add searchable words before saving.');
-      return;
-    }
-    const permission = await requestRecordingPermissionsAsync();
-    setMicBlocked(!permission.granted && !permission.canAskAgain);
-    if (!permission.granted) {
-      setMessage('Microphone access is unavailable. You can still type or add photos.');
-      return;
-    }
-    await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-    await recorder.prepareToRecordAsync();
-    recordingUri.current = recorder.uri;
-    recorder.record();
   }
 
   async function saveDraft() {
@@ -219,7 +194,7 @@ export default function Capture() {
       }} />
     </> : <>
       <Heading>What would you like to remember?</Heading>
-      {diaryDictation && <Action primary disabled={busy || isRecording}
+      {diaryDictation && <Action primary disabled={busy}
         label={dictating ? 'Listening…' : 'Say your memory'} onPress={dictate} />}
       {dictating && diaryDictation && <Action label="Finish speaking" onPress={() => diaryDictation?.finish()} />}
       {micBlocked && <Action label="Open microphone settings" onPress={() => void Linking.openSettings()} />}
@@ -227,7 +202,7 @@ export default function Capture() {
         placeholderTextColor={colors.muted} editable={!busy} multiline value={note}
         onChangeText={value => { setNote(value); setHighlight(''); }}
         style={[styles.input, { minHeight: 110, textAlignVertical: 'top' }]} />
-      {hasMemory && <Action primary disabled={busy || isRecording} label="Review and save" onPress={() => {
+      {hasMemory && <Action primary disabled={busy} label="Review and save" onPress={() => {
         Keyboard.dismiss();
         setMessage('');
         setReview(true);
@@ -236,8 +211,8 @@ export default function Capture() {
     {message ? <Text accessibilityLiveRegion="polite" style={styles.body}>{message}</Text> : null}
     {attachments.map((item, index) => <Card key={`${item.uri}-${index}`}>
       {item.kind === 'photo' ? <Image accessibilityLabel={`Attached photo ${index + 1}`} source={{ uri: item.uri }} style={styles.photo} />
-        : <PlayAudio disabled={busy || isRecording} uri={item.uri} />}
-      {!review && <Action disabled={busy || isRecording} label={`Remove ${item.kind === 'photo' ? 'photo' : 'recording'}`}
+        : <PlayAudio disabled={busy} uri={item.uri} />}
+      {!review && <Action disabled={busy} label={`Remove ${item.kind === 'photo' ? 'photo' : 'recording'}`}
         onPress={() => setAttachments(items => items.filter((_, i) => i !== index))} />}
     </Card>)}
     {review ? <>
@@ -250,15 +225,13 @@ export default function Capture() {
         {highlight ? <Body>{highlight}</Body> : null}
       </>}
     </> : <>
-      <Action disabled={busy || isRecording} label={showAttachments ? 'Hide photo and recording options' : 'Add a photo or recording'}
-        onPress={() => setShowAttachments(value => !value)} />
-      {showAttachments && <>
-        <Action disabled={busy || isRecording} label="Choose a photo" onPress={() => void run(() => pick(false), 'Could not open your photos.')} />
-        <Action disabled={busy || isRecording} label="Take a photo" onPress={() => void run(() => pick(true), 'Could not open the camera.')} />
-        <Action disabled={busy} label={isRecording ? `Stop recording · ${Math.floor(durationMillis / 1000)}s` : 'Record audio'}
-          onPress={() => void run(record, 'Could not record audio. Check microphone access and try again.')} />
+      <Action disabled={busy} label={showPhotoOptions ? 'Hide photo options' : 'Add a photo'}
+        onPress={() => setShowPhotoOptions(value => !value)} />
+      {showPhotoOptions && <>
+        <Action disabled={busy} label="Choose a photo" onPress={() => void run(() => pick(false), 'Could not open your photos.')} />
+        <Action disabled={busy} label="Take a photo" onPress={() => void run(() => pick(true), 'Could not open the camera.')} />
       </>}
-      <Action disabled={busy || isRecording} label={showDetails ? 'Hide memory details' : 'Add memory details'}
+      <Action disabled={busy} label={showDetails ? 'Hide memory details' : 'Add memory details'}
         onPress={() => setShowDetails(value => !value)} />
       {showDetails && <>
         <Pressable accessibilityRole="button" disabled={busy}
@@ -273,6 +246,6 @@ export default function Capture() {
           style={styles.input} value={eventTime} onChangeText={setEventTime} autoCapitalize="none" />}
       </>}
     </>}
-    <Action disabled={busy || isRecording} label="Cancel" onPress={discard} />
+    <Action disabled={busy} label="Cancel" onPress={discard} />
   </Screen>;
 }
