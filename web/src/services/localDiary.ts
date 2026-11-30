@@ -308,10 +308,12 @@ export function createInterimLocalDiary(uid: string): LocalDiary {
     async search(text) {
       const db = await dbp;
       const STOP = new Set(["the", "and", "did", "was", "were", "what", "when", "where", "who", "how", "why", "are", "is", "my", "about", "with", "have", "has", "had", "you", "your", "that", "this", "for", "from", "put", "last", "ago", "any"]);
-      const words = text.toLowerCase().split(/\W+/).filter((w) => w.length > 2 && !STOP.has(w));
+      const words = text.toLowerCase().replace(/'s\b/g, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !STOP.has(w));
       const entities = await all<Entity>(db, "entities");
       const aliasWords = matchEntities(text, entities).flatMap(namesOf);
-      const terms = [...new Set([...words, ...aliasWords])];
+      // "rakshits" / "rakshit's" should find notes about "rakshit".
+      const stems = words.map((w) => w.replace(/'?s$/, "")).filter((w) => w.length > 2);
+      const terms = [...new Set([...words, ...stems, ...aliasWords])];
       const entries = await all<DiaryEntry>(db, "entries");
       return entries
         .filter((e) => terms.some((t) => e.originalText.toLowerCase().includes(t)))

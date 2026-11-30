@@ -16,7 +16,9 @@ import {
   stopSpeaking,
   type LocalSpeechStatus,
 } from "../../speech/webSpeech";
-import { LANGS, localeOf, setLang, useLang, useT, type Lang } from "../../i18n";
+import { LANGS, getLang, localeOf, setLang, useLang, useT, type Lang } from "../../i18n";
+import { nanoExplain, nanoPrepare, nanoStatus, nanoTry, cloudUnderstandingAllowed, setCloudUnderstandingAllowed, understandingMode } from "../../services/understand";
+import { runUnderstandingTest } from "../../services/understandTest";
 import { itemName, sayTime } from "../../services/assistantIndic";
 import { useApp } from "../context";
 import { useCollection } from "../hooks";
@@ -216,6 +218,17 @@ export function Settings({ onDiagnostics }: { onDiagnostics: () => void }) {
     "checking",
   );
   const [online, setOnline] = useState(onlineSpeechAllowed());
+  const [cloudAi, setCloudAi] = useState(cloudUnderstandingAllowed());
+  const [mode, setMode] = useState<"nano" | "cloud" | "device">("device");
+  const [bench, setBench] = useState<string | null>(null);
+  const [nano, setNano] = useState("checking…");
+  const [nanoMsg, setNanoMsg] = useState<string | null>(null);
+  useEffect(() => {
+    void nanoStatus().then(setNano);
+  }, []);
+  useEffect(() => {
+    void understandingMode(getLang()).then(setMode);
+  }, []);
   const lang = useLang();
   const tr = useT();
   const [theme, setTheme] = useState(document.documentElement.dataset.theme ?? "linen");
@@ -422,6 +435,72 @@ export function Settings({ onDiagnostics }: { onDiagnostics: () => void }) {
           </div>
         </div>
       )}
+
+      <div className="settings-group">
+        <div className="set-row">
+          <span className="st">
+            Anchor's AI: {mode === "nano" ? "Gemini Nano on this computer" : mode === "cloud" ? "Gemini online" : "off — basic offline answers only"}
+            <small>
+              {mode === "nano"
+                ? "Anchor thinks and answers privately on this computer."
+                : mode === "cloud"
+                  ? "Gemini Nano isn't ready here (or doesn't speak this language), so Gemini online is used."
+                  : "No AI model is available. Turn on “Gemini online”, or get Gemini Nano ready in Chrome."}
+            </small>
+          </span>
+        </div>
+        <div className="set-row">
+          <span className="st">
+            Gemini Nano: {nano === "available" ? "ready" : nano === "no-api" ? "not offered by this Chrome" : nano}
+            <small>{nanoMsg ?? nanoExplain(nano)}</small>
+          </span>
+          <span className="row">
+            {(nano === "downloadable" || nano === "downloading") && (
+              <button
+                type="button"
+                className="secondary small"
+                onClick={() => {
+                  setNanoMsg("Starting…");
+                  void nanoPrepare((pct) => setNanoMsg(`Downloading Gemini Nano… ${pct}%`)).then((m) => {
+                    setNanoMsg(m);
+                    void nanoStatus().then(setNano);
+                    void understandingMode(getLang()).then(setMode);
+                  });
+                }}
+              >
+                Get Gemini Nano
+              </button>
+            )}
+            <button type="button" className="secondary small" onClick={() => { setNanoMsg("Asking Gemini Nano…"); void nanoTry().then(setNanoMsg); }}>
+              Try it
+            </button>
+          </span>
+        </div>
+        <div className="set-row">
+          <span className="st">
+            Gemini online
+            <small>Hybrid AI: Gemini Nano answers on this computer when it can. When it can't (Hindi, Telugu, not ready, or not sure), Gemini online answers through Firebase. It then sees what you said, the conversation, today's plan, your family's notes and your diary notes. Turn this off to keep everything on this computer.</small>
+          </span>
+          <Switch
+            label="Gemini online"
+            checked={cloudAi}
+            onChange={(v) => {
+              setCloudAi(v);
+              setCloudUnderstandingAllowed(v);
+              void understandingMode(getLang()).then(setMode);
+            }}
+          />
+        </div>
+        <div className="set-row">
+          <span className="st">
+            Test understanding
+            <small>{bench ?? "Tries 100 everyday sentences and shows how many Anchor understood."}</small>
+          </span>
+          <button type="button" className="secondary small" onClick={() => { setBench("Testing…"); void runUnderstandingTest(getLang(), (s) => setBench(s)); }}>
+            Run test
+          </button>
+        </div>
+      </div>
 
       <div className="settings-group">
         <div className="set-row">

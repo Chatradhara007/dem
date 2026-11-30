@@ -3310,3 +3310,53 @@ table.log td {
   background: var(--brand);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
 }
+
+/* Small tag on replies an AI model understood or answered. */
+.ai-tag {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent-ink, #7a3a1e);
+  background: color-mix(in srgb, var(--accent, #a9472b) 12%, transparent);
+}
+.ai-tag.off { color: var(--muted, #6b5d55); background: color-mix(in srgb, currentColor 8%, transparent); font-weight: 500; white-space: normal; }
+.person-big .pb-src { font-size: 0.85rem; color: var(--muted, #6b5d55); margin: 0; }
+
+/* ---------- My people: tools, add form, family tree ---------- */
+.people-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 18px; }
+.people-tools .people-hint { flex-basis: 100%; margin: 0; color: var(--muted, #6b5d55); font-size: 1rem; }
+.seg { display: inline-flex; border: 2px solid var(--line, #e3d6c8); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--ink, #2b211c); padding: 10px 18px; font-weight: 600; min-height: 48px; }
+.seg button.on { background: var(--accent, #a9472b); color: #fff; }
+.add-person { display: grid; gap: 12px; max-width: 560px; padding: 18px; margin-bottom: 18px; background: var(--card, #fffdf8); border-radius: 18px; box-shadow: 0 4px 18px rgb(0 0 0 / 6%); }
+.add-person label { display: grid; gap: 6px; font-weight: 600; }
+.tree { display: grid; gap: 22px; overflow-x: auto; padding-bottom: 8px; }
+.tree-family { position: relative; display: grid; gap: 34px; padding: 6px 4px 10px; min-width: min-content; }
+.tree-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.tree-lines path { fill: none; stroke: color-mix(in srgb, var(--accent, #a9472b) 55%, transparent); stroke-width: 2.5; }
+.tree-lines path.dashed { stroke-dasharray: 6 6; }
+.tree-row h3, .tree-circle h3 { margin: 0 0 10px; font-size: 0.95rem; font-weight: 600; color: var(--muted, #6b5d55); text-align: center; }
+.tree-nodes { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 22px; position: relative; z-index: 1; }
+.tree-node { display: grid; justify-items: center; gap: 4px; width: 132px; padding: 12px 8px; border: 0; border-radius: 18px; background: var(--card, #fffdf8); color: var(--ink, #2b211c); box-shadow: 0 3px 14px rgb(0 0 0 / 8%); cursor: pointer; font: inherit; }
+.tree-node:focus-visible { outline: 3px solid var(--accent, #a9472b); outline-offset: 3px; }
+.tree-node strong { font-size: 1.05rem; }
+.tree-node small { font-size: 0.85rem; color: var(--muted, #6b5d55); text-align: center; }
+.tree-node .tn-face, .tree-node img { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font-size: 1.6rem; font-weight: 700; background: color-mix(in srgb, var(--accent, #a9472b) 14%, #fff); color: var(--accent, #a9472b); object-fit: cover; }
+.tree-node.family .tn-face { background: color-mix(in srgb, #2f7d6d 16%, #fff); color: #2f7d6d; }
+.tree-node.me { cursor: default; background: var(--accent, #a9472b); color: #fff; box-shadow: 0 6px 22px color-mix(in srgb, var(--accent, #a9472b) 35%, transparent); }
+.tree-node.me small { color: #fff; opacity: 0.85; }
+.tree-node.me .tn-face { background: #fff; color: var(--accent, #a9472b); }
+.tree-circle { border-top: 2px dashed var(--line, #e3d6c8); padding-top: 16px; }
+.tree-node:not(.me):hover, .tree-node:not(.me):focus, .tree-node:not(.me):active { background: var(--card, #fffdf8); color: var(--ink, #2b211c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9472b) 45%, transparent), 0 3px 14px rgb(0 0 0 / 8%); }
+.tree-node:not(.me):hover small, .tree-node:not(.me):focus small { color: var(--muted, #6b5d55); }
+@media (max-width: 720px) {
+  .tree-nodes { flex-wrap: nowrap; justify-content: flex-start; gap: 12px; }
+  .tree-row h3 { text-align: left; }
+  .tree-family { padding-inline: 8px; }
+  .tree-node { width: 104px; padding: 10px 6px; }
+  .tree-node .tn-face, .tree-node img { width: 46px; height: 46px; font-size: 1.3rem; }
+  .tree-circle .tree-nodes { flex-wrap: wrap; }
+}

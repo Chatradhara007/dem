@@ -6,6 +6,7 @@ import type { Lang } from "../i18n";
 import type { AssistantCtx, Reply } from "./assistant";
 import { nowMinutes, toMinutes, upcomingVisits, type DayItem } from "./dayPlan";
 import { todayInZone } from "./time";
+import { semanticOverride } from "./semantic";
 
 type L = Exclude<Lang, "en">;
 
@@ -323,6 +324,8 @@ const P = {
 
 export type IndicIntent =
   | "stop"
+  | "routineAdd"
+  | "itemTime"
   | "repeat"
   | "thanks"
   | "greeting"
@@ -382,7 +385,21 @@ export function detectIntentIndic(raw: string, l: L): IndicIntent {
 export async function respondIndic(raw: string, ctx: AssistantCtx, l: L): Promise<Reply> {
   const now = ctx.now ?? new Date();
   const p = P[l];
-  const intent = detectIntentIndic(raw, l);
+  const u = ctx.understood ?? null;
+  // A short answer with a time completes a plan waiting for its time ("किस समय?" -> "शाम 4 बजे").
+  if (ctx.pending && !u?.intent?.match(/^(stop|cancel)$/)) {
+    const c = u?.time ? { time: u.time, guessed: false } : parseClockIndic(raw, l);
+    if (c && raw.trim().split(/\s+/).length <= 6) {
+      const pend = ctx.pending;
+      ctx.setPending?.(null);
+      const entryId = await ctx.saveNote(`${pend.title} ${pend.date} ${c.time}`);
+      ctx.addEvent({ date: pend.date, time: c.time, title: pend.title, sourceEntryId: entryId });
+      return { intent: "event", text: P[l].event(ctx.name, pend.title, `${dayWord(pend.date, ctx.zone, now, l)} ${sayTime(c.time, l)}`), entryId, action: { type: "open", screen: "day" } };
+    }
+    ctx.setPending?.(null);
+  }
+  const ruled = detectIntentIndic(raw, l);
+  const intent = (u?.intent ?? semanticOverride(raw, l, ruled as never) ?? ruled) as ReturnType<typeof detectIntentIndic>;
   const { zone, name } = ctx;
   const mins = nowMinutes(zone, now);
   const plan = ctx.items.filter((i) => i.kind !== "checkin");
@@ -422,7 +439,7 @@ export async function respondIndic(raw: string, ctx: AssistantCtx, l: L): Promis
     case "self":
       return { ...base, text: p.name(name) };
     case "call": {
-      const who = familyNames.find((n) => raw.toLowerCase().includes(n.toLowerCase())) ?? familyNames[0];
+      const who = familyNames.find((n) => `${u?.person ?? ""} ${raw}`.toLowerCase().includes(n.toLowerCase())) ?? familyNames[0];
       if (!who) return { ...base, text: p.noOneToCall };
       const m = ctx.members.find((x) => x.displayName === who);
       return { ...base, text: p.calling(who), action: { type: "call", name: who, uid: m?.uid } };
@@ -461,10 +478,14 @@ export async function respondIndic(raw: string, ctx: AssistantCtx, l: L): Promis
       return { ...base, text: p.noted, entryId };
     }
     case "event": {
-      const clock = parseClockIndic(raw, l)!;
-      const date = parseDayIndic(raw, zone, now, l);
-      let title = raw.replace(RX[l].fillers, " ").replace(/\d{1,2}([:.]\d{2})?/g, " ").replace(/[?।.!,]/g, " ").replace(/\s+/g, " ").trim();
+      const clock = u?.time ? { time: u.time, guessed: false } : parseClockIndic(raw, l);
+      const date = u?.date ?? parseDayIndic(raw, zone, now, l);
+      let title = u?.title ?? raw.replace(RX[l].fillers, " ").replace(/\d{1,2}([:.]\d{2})?/g, " ").replace(/[?।.!,]/g, " ").replace(/\s+/g, " ").trim();
       if (!title || title.length > 50) title = l === "hi" ? "अपॉइंटमेंट" : "అపాయింట్‌మెంట్";
+      if (!clock) {
+        ctx.setPending?.({ title, date });
+        return { ...base, text: l === "hi" ? `ठीक है। ${title}, ${dayWord(date, zone, now, l)}। किस समय?` : `సరే. ${title}, ${dayWord(date, zone, now, l)}. ఏ సమయానికి?` };
+      }
       const entryId = await ctx.saveNote(raw);
       ctx.addEvent({ date, time: clock.time, title, sourceEntryId: entryId });
       const past = date === todayInZone(zone, now) && toMinutes(clock.time) < mins;
@@ -528,8 +549,23 @@ export async function respondIndic(raw: string, ctx: AssistantCtx, l: L): Promis
       if (note) return { ...base, text: p.youTold(note.originalText), note: told(note.recordedAt), entryId: note.id };
       return { ...base, text: p.whoUnknown(who || "…") };
     }
+    case "routineAdd": {
+      const c = u?.time ? { time: u.time, guessed: false } : parseClockIndic(raw, l);
+      const title = u?.title;
+      if (!c || !title || !ctx.addRoutine) {
+        const entryId = await ctx.saveNote(raw);
+        return { ...base, intent: "remember", text: p.noted, entryId };
+      }
+      ctx.addRoutine(c.time, title);
+      return { ...base, text: l === "hi" ? `ठीक है, ${name}। ${title}, हर दिन ${sayTime(c.time, l)}।` : `సరే, ${name}. ${title}, ప్రతి రోజు ${sayTime(c.time, l)}.`, action: { type: "open", screen: "day" } };
+    }
+    case "itemTime": {
+      const hit = (u?.title && itemFor(u.title, plan, l)) || itemFor(raw, plan, l) || (u?.title ? plan.find((i) => i.title.toLowerCase().includes(u.title!.toLowerCase())) : undefined);
+      if (hit) return { ...base, text: l === "hi" ? `${say(hit)}: ${sayTime(hit.time, l)}।` : `${say(hit)}: ${sayTime(hit.time, l)}.` };
+      return { ...base, text: l === "hi" ? "उसका समय अभी मेरे पास नहीं है। आप बता दीजिए, जैसे: मैं रोज़ रात 10 बजे सोता हूँ।" : "దానికి సమయం ఇంకా నా దగ్గర లేదు. చెప్పండి, ఉదాహరణకు: నేను రోజూ రాత్రి 10 గంటలకు పడుకుంటాను." };
+    }
     case "where": {
-      const item = itemInQuestion(raw, l);
+      const item = u?.item ?? itemInQuestion(raw, l);
       const a = await ctx.recallItem(item || raw);
       if (a.status === "found" && a.fact) {
         const ent = ctx.entities.find((e) => e.id === a.fact!.entityId);
@@ -548,13 +584,15 @@ export async function respondIndic(raw: string, ctx: AssistantCtx, l: L): Promis
       return { ...base, text: p.dontKnowItem };
     }
     case "question": {
+      const r = await ctx.reason?.(raw).catch(() => null);
+      if (r) return { ...base, text: r.text, entryId: r.entryId, via: r.source };
       const found = await ctx.search(raw);
       if (found.length) return { ...base, text: p.youTold(found[0].originalText), note: told(found[0].recordedAt), entryId: found[0].id };
       return { ...base, text: p.dontKnow };
     }
     case "remember":
     default: {
-      const s = parseItemStatement(raw, l);
+      const s = u?.item && u.place ? { item: u.item, place: u.place.replace(/^not\s+/i, ""), negated: !!u.negated } : parseItemStatement(raw, l);
       if (!s && raw.trim().split(/\s+/).length < 3)
         return { ...base, intent: "repeat", text: l === "hi" ? `माफ़ कीजिए ${name}, मैं पूरा सुन नहीं पाया। क्या आप फिर से कहेंगे?` : `క్షమించండి ${name}, నాకు పూర్తిగా వినిపించలేదు. మళ్ళీ చెబుతారా?` };
       if (s && ctx.saveItem) {

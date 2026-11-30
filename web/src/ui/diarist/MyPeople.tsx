@@ -1,5 +1,5 @@
 // My people: faces first. Who they are (from the family memory book), when they're coming, one tap to call.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Member } from "@contracts";
 import { formatTime12 } from "../../services/time";
 import { relativeDay } from "../../speech/recite";
@@ -11,6 +11,8 @@ import { Icon } from "../icons";
 import { useDay } from "./MyDay";
 import { Empty } from "./parts";
 import { useDiarist } from "./store";
+import { loadPeople, onPeopleChange, removePerson, seedDemoFamily, upsertPerson } from "../../services/people";
+import FamilyTree, { type TreePerson } from "./FamilyTree";
 
 function phoneKey(uid: string, contact: string) {
   return `anchor-phone-${uid}-${contact}`;
@@ -32,11 +34,122 @@ export default function MyPeople() {
   const tr = useT();
   const [num, setNum] = useState("");
   const [, bump] = useState(0);
+  const [told, setTold] = useState(() => loadPeople(user.uid));
+  useEffect(() => onPeopleChange(() => setTold(loadPeople(user.uid))), [user.uid]);
 
-  if (members.length === 0) return <Empty icon="people" title="Your family will appear here" />;
+  const [view, setView] = useState<"tree" | "cards">("tree");
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({ name: "", relation: "", about: "" });
+
+  // Everyone in one list for the tree: people Rama told Anchor about, and family members.
+  const treePeople: TreePerson[] = [
+    ...told.map((p) => ({ key: p.id, name: p.name, relation: p.relation, about: p.about, source: "told" as const })),
+    ...members
+      .filter((m) => !told.some((p) => p.name.toLowerCase() === m.displayName.toLowerCase()))
+      .map((m) => {
+        const mem = familyMemories.find((f) => f.authorId === m.uid || f.value.toLowerCase().includes(m.displayName.toLowerCase()));
+        const rel = mem?.value.match(/\byour ([a-z' -]+?)(?:[.,]|$)/i)?.[1];
+        return { key: m.uid, name: m.displayName, relation: rel ? `your ${rel}` : "your family", about: mem?.value, photo: mem?.photoUrl ?? undefined, source: "family" as const };
+      }),
+  ];
+
+  const toolbar = (
+    <div className="people-tools">
+      <div className="seg" role="tablist" aria-label="How to show your people">
+        <button type="button" role="tab" aria-selected={view === "tree"} className={view === "tree" ? "on" : ""} onClick={() => setView("tree")}>Family tree</button>
+        <button type="button" role="tab" aria-selected={view === "cards"} className={view === "cards" ? "on" : ""} onClick={() => setView("cards")}>Cards</button>
+      </div>
+      <button type="button" className="secondary" onClick={() => setAdding((a) => !a)}>
+        + Add a person
+      </button>
+      {told.length < 3 && (
+        <button type="button" className="ghost" onClick={() => seedDemoFamily(user.uid)}>
+          Load demo family
+        </button>
+      )}
+      <p className="people-hint">You can also tell Anchor: “Rakshit is my aunt's son.”</p>
+    </div>
+  );
+
+  const addForm = adding && (
+    <form
+      className="add-person"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!form.name.trim() || !form.relation.trim()) return;
+        const rel = form.relation.trim();
+        upsertPerson(user.uid, { name: form.name, relation: /^(your|my)\b/i.test(rel) || /['’]s\b/.test(rel) ? rel.replace(/^my\b/i, "your") : `your ${rel}`, about: form.about });
+        setForm({ name: "", relation: "", about: "" });
+        setAdding(false);
+      }}
+    >
+      <label>
+        Name
+        <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Rakshit" autoFocus />
+      </label>
+      <label>
+        Who are they to you?
+        <input list="relations" value={form.relation} onChange={(e) => setForm({ ...form, relation: e.target.value })} placeholder="aunt's son" />
+        <datalist id="relations">
+          {["wife", "husband", "son", "daughter", "grandson", "granddaughter", "brother", "sister", "cousin", "aunt", "uncle", "nephew", "niece", "daughter-in-law", "son-in-law", "friend", "neighbour", "doctor", "carer"].map((r) => <option key={r} value={r} />)}
+        </datalist>
+      </label>
+      <label>
+        Something to remember (optional)
+        <input value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} placeholder="He grew up with you" />
+      </label>
+      <div className="row">
+        <button type="submit">Save</button>
+        <button type="button" className="ghost" onClick={() => setAdding(false)}>Cancel</button>
+      </div>
+    </form>
+  );
+
+  if (members.length === 0 && told.length === 0)
+    return (
+      <>
+        {toolbar}
+        {addForm}
+        <Empty icon="people" title="Your family will appear here" />
+      </>
+    );
+
+  if (view === "tree")
+    return (
+      <>
+        {toolbar}
+        {addForm}
+        <FamilyTree me={user.displayName} people={treePeople} />
+      </>
+    );
 
   return (
+    <>
+    {toolbar}
+    {addForm}
     <div className="people-grid">
+      {told.map((p) => (
+        <article key={p.id} className="person-big told">
+          <span className="pb-photo pb-initial">{p.name[0]}</span>
+          <h2>{p.name}</h2>
+          <p className="pb-about">{p.relation.replace(/^\w/, (c) => c.toUpperCase())}{p.about ? `. ${p.about}` : ""}</p>
+          <p className="pb-src">You told Anchor</p>
+          <div className="pb-acts">
+            <button type="button" className="secondary" onClick={() => speak(`${p.name} is ${p.relation}.${p.about ? ` ${p.about}.` : ""}`, { id: `told-${p.id}` })}>
+              <Icon name="speaker" size={28} /> {tr("hear")}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                if (window.confirm(`Remove ${p.name} from your people?`)) removePerson(user.uid, p.id);
+              }}
+            >
+              Remove
+            </button>
+          </div>
+        </article>
+      ))}
       {members.map((m) => {
         const mems = familyMemories.filter((f) => f.authorId === m.uid || f.value.toLowerCase().includes(m.displayName.toLowerCase()));
         const photo = mems.find((f) => f.photoUrl)?.photoUrl;
@@ -101,5 +214,6 @@ export default function MyPeople() {
         );
       })}
     </div>
+    </>
   );
 }
