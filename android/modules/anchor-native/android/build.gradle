@@ -1,0 +1,62 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+version = "1.0.0"
+
+android {
+  namespace 'expo.modules.anchornative'
+  buildFeatures { buildConfig = true }
+  defaultConfig {
+    consumerProguardFiles 'consumer-rules.pro'
+    buildConfigField 'boolean', 'DEMO_APP_CHECK', (project.findProperty('anchor.demoAppCheck') == 'true').toString()
+  }
+}
+
+dependencies {
+  implementation platform('com.google.firebase:firebase-bom:35.2.0')
+  implementation 'com.google.firebase:firebase-auth'
+  implementation 'com.google.firebase:firebase-firestore'
+  implementation 'com.google.firebase:firebase-appcheck-playintegrity'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2'
+  implementation 'com.google.firebase:firebase-ai:18.2.0'
+  implementation 'com.google.firebase:firebase-ai-ondevice:16.0.0-beta08'
+  implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+  implementation 'net.java.dev.jna:jna:5.18.1@aar'
+}
+
+// Vosk's small English model is redistributed under Apache-2.0. Keep it pinned outside Git.
+def wakeModelDigest = '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498'
+def wakeModelAssets = layout.buildDirectory.dir('generated/anchorWakeAssets')
+def prepareWakeAssets = tasks.register('prepareAnchorWakeAssets') {
+  inputs.property('modelSha256', wakeModelDigest)
+  outputs.dir(wakeModelAssets)
+  doLast {
+    def destination = wakeModelAssets.get().file('anchor-wake-model.zip').asFile
+    destination.parentFile.mkdirs()
+    def download = new File(temporaryDir, 'anchor-wake-model.zip')
+    def localArchive = System.getenv('ANCHOR_WAKE_MODEL_ZIP')
+    if (localArchive) {
+      new File(localArchive).withInputStream { input -> download.withOutputStream { it << input } }
+    } else {
+      def connection = URI.create('https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip')
+        .toURL().openConnection()
+      connection.connectTimeout = 20_000
+      connection.readTimeout = 30_000
+      connection.inputStream.withCloseable { input -> download.withOutputStream { it << input } }
+    }
+    def sha256 = java.security.MessageDigest.getInstance('SHA-256')
+    download.withInputStream { input ->
+      byte[] buffer = new byte[16384]
+      int count
+      while ((count = input.read(buffer)) > 0) sha256.update(buffer, 0, count)
+    }
+    if (sha256.digest().encodeHex().toString() != wakeModelDigest) {
+      throw new GradleException('The Anchor wake model archive checksum did not match.')
+    }
+    java.nio.file.Files.copy(download.toPath(), destination.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+  }
+}
+android.sourceSets.main.assets.srcDir(wakeModelAssets.get().asFile)
+tasks.named('preBuild').configure { dependsOn(prepareWakeAssets) }
