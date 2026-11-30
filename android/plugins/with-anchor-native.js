@@ -17,6 +17,14 @@ module.exports = function withAnchorNative(config) {
     } else {
       mod.modResults.push({ type: 'property', key: kotlinKey, value: '2.4.0' });
     }
+    const demoKey = 'anchor.demoAppCheck';
+    const demoValue = String(process.env.ANCHOR_DEMO_APP_CHECK === '1');
+    const demo = mod.modResults.find(item => item.type === 'property' && item.key === demoKey);
+    if (demo) {
+      demo.value = demoValue;
+    } else {
+      mod.modResults.push({ type: 'property', key: demoKey, value: demoValue });
+    }
     return mod;
   });
 };

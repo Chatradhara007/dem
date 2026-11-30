@@ -1,73 +1,109 @@
+import { createRole2Diary } from '../storage/role2Diary';
+import { useShared } from '../services/shared-session';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { EntryContent } from '../components/entry';
-import { Action, Body, Card, colors, Screen, styles } from '../components/ui';
-import { type Entry, readEntries, writePreference } from '../services/diary';
+import { StyleSheet, Text, TextInput } from 'react-native';
+import { Action, Body, Card, colors, Heading, Screen, styles } from '../components/ui';
+import { type Entry, readEntries } from '../services/diary';
 import { examples } from '../services/examples';
-import { anchorNative, isPreviewNano, setPreviewNano } from '../services/android-native';
+import { anchorNative, isPreviewNano, nanoFailureMessage } from '../services/android-native';
 import { findEntries, localRecallPrompt, readMatchedEvidence, selectLocalEvidence } from '../services/recall';
-import { anchorVoice, diaryDictation, takeCommandText } from '../services/voice';
+import { diaryDictation, takeCommandText } from '../services/voice';
 
 export default function Find() {
   const db = useSQLiteContext();
+  const { account } = useShared();
   const { sample } = useLocalSearchParams<{ sample?: string }>();
   const example = sample === 'yes';
   const [entries, setEntries] = useState<Entry[]>([]);
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
-  const [showSource, setShowSource] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
   const [voiceMessage, setVoiceMessage] = useState('');
   const [aiMessage, setAiMessage] = useState('');
+  const [clarification, setClarification] = useState('');
+  const [diaryMessage, setDiaryMessage] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
-  const [checkingModel, setCheckingModel] = useState(false);
+  const [listening, setListening] = useState(false);
   const [preview, setPreview] = useState(isPreviewNano);
   const [aiMatches, setAiMatches] = useState<Entry[] | null>(null);
   const searchId = useRef(0);
+  const voiceRequest = useRef(0);
   const records = example ? examples : entries;
-  const matches = aiMatches ?? findEntries(records, submitted);
+  const matches = aiMatches ?? (account && !example ? [] : findEntries(records, submitted));
   const entry = matches[0];
 
   const search = useCallback((value: string) => {
     searchId.current++;
     setQuery(value);
     setSubmitted(value.trim());
-    setShowSource(false);
+    setShowDetails(false);
     setAiMatches(null);
     setAiMessage('');
+    setClarification('');
+    setDiaryMessage('');
     setAiBusy(false);
   }, []);
 
   const findWithNano = useCallback(async (value: string, availableRecords: Entry[]) => {
     search(value);
     const question = value.trim();
-    if (!anchorNative || !question) return;
-    const candidates = selectLocalEvidence(availableRecords, question);
-    if (!candidates.length) return;
+    if (!question) return;
     const request = searchId.current;
     setAiBusy(true);
     try {
+      if (account && !example) {
+        try {
+          const fallback = await createRole2Diary(db, account).recall(question);
+          if (request !== searchId.current) return;
+          if (fallback.status === 'clarification') {
+            setClarification(fallback.question);
+            return;
+          }
+          setAiMatches(fallback.status === 'match'
+            ? availableRecords.filter(item => item.id === fallback.source.sourceEntryId) : []);
+        } catch {
+          if (request !== searchId.current) return;
+          setDiaryMessage('The diary index could not be read. Searching the saved notes directly.');
+          setAiMatches(findEntries(availableRecords, question));
+        }
+      }
+      if (!anchorNative) return;
+      const candidates = selectLocalEvidence(availableRecords, question);
+      if (!candidates.length) return;
       const result = await anchorNative.generateLocal(localRecallPrompt(question, candidates), preview);
-      const evidence = readMatchedEvidence(result.text, candidates)
-        .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt));
       if (request !== searchId.current) return;
-      setAiMatches(evidence);
-      setAiMessage(result.modelName + ' · ' +
-        (result.inferenceSource || 'device-only request'));
-    } catch {
-      if (request === searchId.current) setAiMessage('Nano 4 is unavailable or could not read this query. Showing local keyword search.');
+      setAiMessage(result.modelName + ' · ' + (result.inferenceSource || 'device-only request'));
+      let matched: Entry[];
+      try {
+        matched = readMatchedEvidence(result.text, candidates);
+      } catch {
+        setAiMessage(result.modelName + ' ran on this phone, but its answer could not be read. Showing local search.');
+        return;
+      }
+      const evidence = matched.sort((a, b) => {
+        const eventA = a.eventTime ? Date.parse(a.eventTime) : -Infinity;
+        const eventB = b.eventTime ? Date.parse(b.eventTime) : -Infinity;
+        return (eventB - eventA) || (Date.parse(b.recordedAt) - Date.parse(a.recordedAt));
+      });
+      if (request !== searchId.current) return;
+      setAiMatches(current => current?.length && !evidence.length ? current : evidence);
+    } catch (error) {
+      if (request === searchId.current) setAiMessage(nanoFailureMessage(error) + ' Showing local search.');
     } finally {
       if (request === searchId.current) setAiBusy(false);
     }
-  }, [preview, search]);
+  }, [account, db, example, preview, search]);
 
   useFocusEffect(useCallback(() => {
     let active = true;
     setAiBusy(false);
+    setListening(false);
+    setPreview(isPreviewNano());
     const staged = takeCommandText('query');
     void readEntries(db).then(result => {
       if (!active) return;
@@ -80,39 +116,10 @@ export default function Find() {
       active = false;
       searchId.current++;
       anchorNative?.stopSpeaking();
-      anchorVoice?.cancelListening();
+      voiceRequest.current++;
       diaryDictation?.cancel();
     };
   }, [db, example, findWithNano]));
-
-  async function toggleModel() {
-    const next = !preview;
-    setCheckingModel(true);
-    try {
-      await writePreference(db, 'nanoPreviewFast', next);
-      setPreviewNano(next);
-      setPreview(next);
-      setAiMessage('');
-    } catch {
-      setAiMessage('Could not save the model preference.');
-    } finally { setCheckingModel(false); }
-  }
-
-  async function prepareNano() {
-    if (!anchorNative) return;
-    setCheckingModel(true);
-    try {
-      let result = await anchorNative.modelStatus(preview);
-      if (result.status === 'downloadable') {
-        setAiMessage('Downloading the on-device model. Keep Anchor open and connected.');
-        await anchorNative.downloadModel(preview);
-        result = await anchorNative.modelStatus(preview);
-      }
-      setAiMessage(result.modelName ? 'Device model: ' + result.modelName : 'Device model: ' + result.status + '.');
-    } catch {
-      setAiMessage('Could not prepare the model. Check AICore, the selected variant, and connectivity.');
-    } finally { setCheckingModel(false); }
-  }
 
   async function readAloud(text: string) {
     try {
@@ -125,51 +132,75 @@ export default function Find() {
   }
 
   async function askAloud() {
-    const voice = diaryDictation ?? anchorVoice;
+    const voice = diaryDictation;
     if (!voice) return;
-    setVoiceMessage('Listening…');
+    const request = ++voiceRequest.current;
+    setListening(true);
+    setVoiceMessage('Getting the microphone ready…');
     try {
       if (!(await requestRecordingPermissionsAsync()).granted) { setVoiceMessage('Allow microphone access or type your question.'); return; }
-      const transcript = (await voice.listenOnce()).trim();
+      if (request !== voiceRequest.current) return;
+      const transcript = (await voice.listenOnce(() => setVoiceMessage('Speak now.'))).trim();
+      if (request !== voiceRequest.current) return;
       if (transcript) void findWithNano(transcript, records);
       setVoiceMessage(transcript ? '' : 'I didn’t hear a question. Try again or type it.');
-    } catch { setVoiceMessage('Voice input is unavailable. You can type your question.'); }
+    } catch { if (request === voiceRequest.current) setVoiceMessage('Voice input is unavailable. You can type your question.'); }
+    finally { if (request === voiceRequest.current) setListening(false); }
   }
 
+  const hasNoNotes = !example && ready && !error && !records.length;
   return <Screen>
-    {example && <Text style={find.kicker}>EXAMPLE DIARY</Text>}
-    <TextInput accessibilityLabel="Search your diary" placeholder="Where are my glasses?" placeholderTextColor={colors.muted} value={query} onChangeText={setQuery} onSubmitEditing={() => void findWithNano(query, records)} returnKeyType="search" style={styles.input} />
-    <Action primary disabled={!query.trim() || aiBusy || checkingModel} label={aiBusy ? 'Finding…' : 'Find'} onPress={() => void findWithNano(query, records)} />
-    {anchorNative && <Action disabled={aiBusy || checkingModel} label="Prepare offline AI" onPress={() => void prepareNano()} />}
-    {anchorNative && <Action disabled={aiBusy || checkingModel} label={preview ? 'Use stable device model' : 'Try Nano 4 Preview Fast'} onPress={() => void toggleModel()} />}
-    {aiMessage ? <Body>{aiMessage}</Body> : null}
-    {(diaryDictation || anchorVoice) && <Action label="Ask aloud" disabled={voiceMessage === 'Listening…'} onPress={() => void askAloud()} />}
-    {voiceMessage ? <Body>{voiceMessage}</Body> : null}
-    {error && <Body>Could not load the diary.</Body>}
-    {ready && !aiBusy && Boolean(submitted) && !entry && <Body>I could not find that in this diary. Try a shorter phrase or browse by date.</Body>}
-    {!example && ready && !entries.length && <Card><Body>Your diary is empty. Save a memory, or try a fictional example.</Body><Action label="Try example search" onPress={() => router.push({ pathname: '/find', params: { sample: 'yes' } })} /></Card>}
-    {example && <Action label="Try ‘Where did I leave my spectacles?’" onPress={() => void findWithNano('Where did I leave my spectacles?', records)} />}
-    {entry && <>
-      <View style={find.answer}><Text style={styles.fieldLabel}>Answer</Text>
-      <Text style={find.quote}>“{entry.text}”</Text>
-      </View>
-      <Text style={styles.fieldLabel}>Source ({matches.length})</Text>
-      <Card>
-      <Body>{new Date(entry.recordedAt).toLocaleDateString()} · {example ? 'Fictional diarist' : 'You'}</Body>
-      <Action label={showSource ? 'Hide source' : 'View source'} onPress={() => setShowSource(!showSource)} />
-      <Action label="Read this aloud" onPress={() => void readAloud(entry.text)} />
-      {!example && <Action label="Correct" onPress={() => router.push({ pathname: '/capture', params: { id: entry.id } })} />}
-      {showSource && <EntryContent entry={entry} />}
-      <Action label="Open diary page" onPress={() => router.push({ pathname: '/diary', params: { id: entry.id, sample } })} />
-      </Card>
+    {example && <Body>Example diary</Body>}
+    <>
+      <Heading>What are you looking for?</Heading>
+      {diaryDictation && <Action primary disabled={listening || aiBusy || !ready}
+        label={listening ? 'Listening…' : 'Say your question'} onPress={() => void askAloud()} />}
+      <TextInput accessibilityLabel="Type your question" placeholder="Type your question" placeholderTextColor={colors.muted}
+        value={query} onChangeText={setQuery}
+        onSubmitEditing={() => { if (!aiBusy && !listening && ready) void findWithNano(query, records); }}
+        returnKeyType="search" style={styles.input} />
+      <Action primary={!diaryDictation} disabled={!query.trim() || aiBusy || listening || !ready}
+        label="Search" onPress={() => void findWithNano(query, records)} />
+      {listening && <Action label="Finish speaking" onPress={() => diaryDictation?.finish()} />}
+      {listening && <Action label="Cancel listening" onPress={() => diaryDictation?.cancel()} />}
+    </>
+    {voiceMessage || aiBusy ? <Text accessibilityLiveRegion="polite" style={styles.body}>
+      {aiBusy ? 'Looking in your diary…' : voiceMessage}
+    </Text> : null}
+    {error && <Body>Could not open your diary. Try going back and opening it again.</Body>}
+    {clarification ? <Text accessibilityLiveRegion="polite" style={styles.body}>{clarification}</Text> : null}
+    {ready && !aiBusy && !hasNoNotes && !clarification && Boolean(submitted) && !entry &&
+      <Text accessibilityLiveRegion="polite" style={styles.body}>I couldn’t find that. Try another word or open your diary.</Text>}
+    {example && !entry && <Action disabled={aiBusy || !ready} label="Try “Where are my spectacles?”"
+      onPress={() => void findWithNano('Where are my spectacles?', records)} />}
+    {entry && <Card>
+      <Heading>{example ? 'From the example diary' : 'From your diary'}</Heading>
+      <Text accessibilityLiveRegion="polite" style={find.quote}>{entry.text}</Text>
+      <Body>{new Date(entry.eventTime ?? entry.recordedAt).toLocaleDateString(undefined,
+        { month: 'long', day: 'numeric', year: 'numeric' })}
+        {example ? ' · Example' : account ? ' · ' + account.displayName : ''}
+      </Body>
+      {anchorNative && <Action primary label="Read it to me" onPress={() => void readAloud(entry.text)} />}
+      <Action label="Open original memory" onPress={() => router.push({ pathname: '/diary', params: { id: entry.id, sample } })} />
+    </Card>}
+    {hasNoNotes ? <Card>
+      <Heading>Your diary is empty</Heading>
+      <Action primary label="Save a memory" onPress={() => router.replace('/capture')} />
+      <Action label="Try an example" onPress={() => router.push({ pathname: '/find', params: { sample: 'yes' } })} />
+    </Card> : null}
+    {!hasNoNotes && <Action label="Open my diary" onPress={() => router.push('/browse')} />}
+    {(aiMessage || diaryMessage || matches.length > 1) && <Action
+      label={showDetails ? 'Hide search details' : 'Search details'} onPress={() => setShowDetails(value => !value)} />}
+    {showDetails && <>
+      {aiMessage ? <Body>{aiMessage}</Body> : null}
+      {diaryMessage ? <Body>{diaryMessage}</Body> : null}
+      {matches.slice(1).map(item => <Action key={item.id}
+        label={`Earlier entry · ${new Date(item.eventTime ?? item.recordedAt).toLocaleDateString()}`}
+        onPress={() => router.push({ pathname: '/diary', params: { id: item.id, sample } })} />)}
     </>}
-    {matches.slice(1).map(item => <Action key={item.id} label={`Earlier entry · ${new Date(item.recordedAt).toLocaleDateString()}`} onPress={() => router.push({ pathname: '/diary', params: { id: item.id, sample } })} />)}
-    <Action label="Browse diary" onPress={() => router.push('/browse')} />
   </Screen>;
 }
 
 const find = StyleSheet.create({
-  answer: { backgroundColor: colors.mist, padding: 15, borderRadius: 14, gap: 6 },
-  kicker: { color: colors.blue, fontWeight: '700', fontSize: 13, letterSpacing: 1.5 },
-  quote: { fontSize: 20, lineHeight: 28, color: colors.ink },
+  quote: { fontSize: 23, lineHeight: 32, color: colors.ink },
 });

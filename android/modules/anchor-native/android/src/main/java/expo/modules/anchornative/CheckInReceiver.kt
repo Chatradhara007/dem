@@ -19,7 +19,13 @@ class CheckInReceiver : BroadcastReceiver() {
     when (intent.action) {
       CheckIns.CHECK_IN -> CheckIns.onCheckIn(context, intent.getLongExtra("time", 0L))
       CheckIns.TEST -> CheckIns.show(context, CheckIns.TEST_ID)
-      else -> CheckIns.reconcile(context)
+      VisitReminders.ACTION -> intent.data?.lastPathSegment?.let { id ->
+        VisitReminders.onAlarm(context, id, intent.getLongExtra("time", 0L))
+      }
+      else -> {
+        CheckIns.reconcile(context)
+        VisitReminders.restore(context)
+      }
     }
   }
 }
@@ -92,28 +98,42 @@ internal object CheckIns {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
+  fun dismissVisit(context: Context, occurrenceId: String) {
+    notifications(context).cancel("anchor-visit:$occurrenceId", CHECK_IN_ID)
+  }
+
+  fun showVisit(context: Context, occurrenceId: String): Boolean {
+    val uri = Uri.parse("anchor://day").buildUpon().appendQueryParameter("occurrenceId", occurrenceId).build()
+    return showReminder(context, CHECK_IN_ID, uri, "You have a reminder in Anchor.", "anchor-visit:$occurrenceId")
+  }
+
   fun show(context: Context, id: Int) {
+    showReminder(context, id, Uri.parse("anchor://check-in"), "Would you like to save a memory?")
+  }
+
+  private fun showReminder(context: Context, id: Int, uri: Uri, text: String, tag: String? = null): Boolean {
     val manager = notifications(context)
-    if (!manager.areNotificationsEnabled()) return
+    if (!manager.areNotificationsEnabled()) return false
     val channel = NotificationChannel(CHANNEL, "Anchor check-ins", NotificationManager.IMPORTANCE_HIGH)
     channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     manager.createNotificationChannel(channel)
-    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return false
     launch.action = Intent.ACTION_VIEW
     launch.removeCategory(Intent.CATEGORY_LAUNCHER)
-    launch.data = Uri.parse("anchor://check-in")
+    launch.data = uri
     val openCheckIn = PendingIntent.getActivity(
       context, id, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     val notification = Notification.Builder(context, CHANNEL)
       .setSmallIcon(android.R.drawable.ic_dialog_info)
       .setContentTitle("Anchor")
-      .setContentText("Would you like to save a memory?")
+      .setContentText(text)
       .setContentIntent(openCheckIn)
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setAutoCancel(true)
       .build()
-    manager.notify(id, notification)
+    manager.notify(tag, id, notification)
+    return true
   }
 
   private fun nextCheckIn(configuration: JSONObject): Long? {

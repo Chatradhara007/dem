@@ -1,14 +1,33 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Action, Body, Screen, colors, styles } from '../components/ui';
+import { Action, Body, Card, Screen, colors, styles } from '../components/ui';
 import { readPreference, writePreference } from '../services/diary';
+
+import { useShared } from '../services/shared-session';
 
 type Item = { id: string; title: string; time: string; done: boolean };
 
 export default function MyDay() {
   const db = useSQLiteContext();
+  const shared = useShared();
+  const { occurrenceId } = useLocalSearchParams<{ occurrenceId?: string }>();
+  const [updatingShared, setUpdatingShared] = useState(false);
+  const visits = shared.occurrences.flatMap(occurrence => {
+    const task = shared.tasks.find(item => item.id === occurrence.taskId);
+    return task ? [{ occurrence, task }] : [];
+  }).sort((a, b) => Number(b.occurrence.id === occurrenceId) - Number(a.occurrence.id === occurrenceId) ||
+    Date.parse(a.occurrence.scheduledAt) - Date.parse(b.occurrence.scheduledAt));
+
+  async function updateVisit(occurrence: typeof shared.occurrences[number], status: 'done' | 'scheduled' | 'snoozed') {
+    if (updatingShared) return;
+    setUpdatingShared(true);
+    setMessage('');
+    try { await shared.update(occurrence, status); }
+    catch (error) { setMessage(error instanceof Error ? error.message : 'Could not update this visit.'); }
+    finally { setUpdatingShared(false); }
+  }
   const [now, setNow] = useState(() => new Date());
   const [items, setItems] = useState<Item[]>([]);
   const [adding, setAdding] = useState(false);
@@ -70,8 +89,18 @@ export default function MyDay() {
       <Action primary label="Save item" onPress={add} />
       <Action label="Cancel" onPress={() => { setAdding(false); setMessage(''); }} />
     </> : <Action label="+  Add an item" onPress={() => setAdding(true)} />}
+    {visits.map(({ occurrence, task }) => <Card key={occurrence.id}>
+      <Text style={agenda.activity}>{task.title}</Text>
+      <Body>{new Date(occurrence.snoozeUntil ?? occurrence.scheduledAt).toLocaleString()}</Body>
+      <Body>{occurrence.status === 'done' ? 'Done' : occurrence.status === 'snoozed' ? 'Snoozed' : 'Shared visit'}</Body>
+      {occurrence.status === 'done' ? <Action disabled={updatingShared} label="Undo" onPress={() => void updateVisit(occurrence, 'scheduled')} />
+        : <>
+          <Action disabled={updatingShared} label="Done" onPress={() => void updateVisit(occurrence, 'done')} />
+          <Action disabled={updatingShared} label="Snooze 10 minutes" onPress={() => void updateVisit(occurrence, 'snoozed')} />
+        </>}
+    </Card>)}
     {message ? <Body>{message}</Body> : null}
-    <Action label="Preview shared approvals" onPress={() => router.push('/shared-review')} />
+    <Action label={shared.configured ? 'Review shared visits' : 'Preview shared approvals'} onPress={() => router.push('/shared-review')} />
   </Screen>;
 }
 

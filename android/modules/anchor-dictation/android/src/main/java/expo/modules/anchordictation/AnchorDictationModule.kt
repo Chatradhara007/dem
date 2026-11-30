@@ -19,6 +19,7 @@ class AnchorDictationModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("AnchorDictation")
+    Events("onDictationReady")
 
     AsyncFunction("listenOnce") { promise: Promise -> main.post { start(promise) }; Unit }
     Function("finish") { main.post { recognizer?.stopListening() }; Unit }
@@ -33,12 +34,16 @@ class AnchorDictationModule : Module() {
       promise.reject("E_LISTENING", "Dictation is already active.", null)
       return
     }
-    if (context == null || Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+    if (context == null || Build.VERSION.SDK_INT < 31) {
       promise.reject("E_UNAVAILABLE", "Offline speech recognition is unavailable on this phone.", null)
       return
     }
     pending = promise
     try {
+      if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+        fail("Offline speech recognition is unavailable on this phone.")
+        return
+      }
       val session = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
       recognizer = session
       session.setRecognitionListener(object : RecognitionListener {
@@ -50,7 +55,9 @@ class AnchorDictationModule : Module() {
           if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) complete("")
           else fail("Offline speech recognition could not finish (Android error $error).")
         }
-        override fun onReadyForSpeech(params: Bundle?) {}
+        override fun onReadyForSpeech(params: Bundle?) {
+          if (recognizer === session) sendEvent("onDictationReady")
+        }
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rmsdB: Float) {}
         override fun onBufferReceived(buffer: ByteArray?) {}
@@ -62,7 +69,7 @@ class AnchorDictationModule : Module() {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
       })
-      main.postDelayed({ if (recognizer === session) complete("") }, 45_000)
+      main.postDelayed({ if (recognizer === session) fail("Android speech recognition did not finish.") }, 25_000)
     } catch (_: Exception) {
       fail("Could not start offline speech recognition.")
     }

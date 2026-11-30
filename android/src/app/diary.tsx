@@ -5,11 +5,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { EntryContent } from '../components/entry';
 import { Action, Body, Screen, colors } from '../components/ui';
+import { useShared } from '../services/shared-session';
 import { type Entry, readEntries, readPreference, removeEntry, writePreference } from '../services/diary';
 import { examples } from '../services/examples';
 
 export default function Diary() {
   const db = useSQLiteContext();
+  const { account } = useShared();
   const { id, sample } = useLocalSearchParams<{ id?: string; sample?: string }>();
   const example = sample === 'yes';
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -54,7 +56,7 @@ export default function Diary() {
     if (!entry) return;
     Alert.alert('Delete this memory?', 'The entry and its local attachments will be removed.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void removeEntry(db, entry.id).then(() => {
+      { text: 'Delete', style: 'destructive', onPress: () => void removeEntry(db, entry.id, account ?? undefined).then(() => {
         setEntries(entries.filter(item => item.id !== entry.id));
         setIndex(Math.max(0, Math.min(index, entries.length - 2)));
       }).catch(() => setError('Could not delete the memory.')) },

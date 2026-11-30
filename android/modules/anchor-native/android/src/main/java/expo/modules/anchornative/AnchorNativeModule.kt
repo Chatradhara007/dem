@@ -15,6 +15,8 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withTimeout
 
@@ -22,6 +24,9 @@ import kotlinx.coroutines.withTimeout
 class AnchorNativeModule : Module() {
   private val main = Handler(Looper.getMainLooper())
   private val speech = OfflineSpeech()
+  private val wake = AnchorWake()
+  private val firebase by lazy { AnchorFirebase(checkNotNull(appContext.reactContext).applicationContext) }
+  private var stopSharedWatch: (() -> Unit)? = null
 
   private val stable by lazy { createModel(OnDeviceModelOption.STABLE) }
   private val preview by lazy { createModel(OnDeviceModelOption.PREVIEW_FAST) }
@@ -41,6 +46,41 @@ class AnchorNativeModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("AnchorNative")
+    Events("onSharedSnapshot", "onWakePhrase", "onOfflineSpeechReady")
+
+    AsyncFunction("startWakePhrase") {
+      val context = checkNotNull(appContext.reactContext).applicationContext
+      wake.start(context) { status -> sendEvent("onWakePhrase", mapOf("status" to status)) }
+    }
+    Function("stopWakePhrase") { wake.stop() }
+
+    AsyncFunction("listenOfflineSpeech") { promise: Promise ->
+      val context = checkNotNull(appContext.reactContext).applicationContext
+      wake.dictate(context, { sendEvent("onOfflineSpeechReady") }) { result ->
+        result.fold(
+          onSuccess = { promise.resolve(it) },
+          onFailure = { promise.reject("E_OFFLINE_SPEECH", "Could not start offline speech recognition.", null) },
+        )
+      }
+      Unit
+    }
+    Function("finishOfflineSpeech") { wake.finishDictation() }
+    Function("cancelOfflineSpeech") { wake.cancelDictation() }
+
+    AsyncFunction("firebaseSetup") { firebase.setup() }
+    AsyncFunction("firebaseAccount") { firebase.account() }
+    AsyncFunction("firebaseConfigureDemo") Coroutine { token: String -> firebase.configureDemo(token) }
+    AsyncFunction("firebaseSignIn") Coroutine { email: String, password: String -> firebase.signIn(email, password) }
+    AsyncFunction("firebaseCredentials") Coroutine { uid: String -> firebase.credentials(uid) }
+    AsyncFunction("firebaseWatchShared") { circle: String ->
+      stopSharedWatch?.invoke()
+      stopSharedWatch = firebase.watch(circle) { sendEvent("onSharedSnapshot", it) }
+    }
+    AsyncFunction("firebaseSignOut") {
+      stopSharedWatch?.invoke()
+      stopSharedWatch = null
+      firebase.signOut()
+    }
 
     AsyncFunction("modelStatus") Coroutine { usePreview: Boolean ->
       val device = checkNotNull(model(usePreview).onDeviceExtension)
@@ -64,24 +104,41 @@ class AnchorNativeModule : Module() {
 
     AsyncFunction("generateLocal") Coroutine { prompt: String, usePreview: Boolean ->
       require(prompt.isNotBlank() && prompt.length <= 7000)
-      withTimeout(30_000) {
-        val selected = model(usePreview)
-        val device = checkNotNull(selected.onDeviceExtension)
-        val modelName = device.getModelName()
-        check(Regex("(?i)(nano[-_ ]*v?4|gemini[-_ ]*nano[-_ ]*v?4|nano[-_ ]+4)").containsMatchIn(modelName)) {
-          "The selected Android model is not Gemini Nano 4."
+      try {
+        withTimeout(45_000) {
+          val selected = model(usePreview)
+          val modelName = try {
+            checkNotNull(selected.onDeviceExtension).getModelName()
+          } catch (error: CancellationException) {
+            throw error
+          } catch (_: Exception) {
+            error("ANCHOR_NANO_STATUS")
+          }
+          check(Regex("(?i)nano[-_ ]*v?4").containsMatchIn(modelName)) { "ANCHOR_NANO_VERSION" }
+          val response = try {
+            selected.generateContent(prompt)
+          } catch (error: CancellationException) {
+            throw error
+          } catch (error: Exception) {
+            error("ANCHOR_NANO_INFERENCE: " + error.javaClass.simpleName.take(48))
+          }
+          mapOf(
+            "text" to checkNotNull(response.text) { "ANCHOR_NANO_INFERENCE: EmptyResponse" },
+            "modelName" to modelName,
+            "inferenceSource" to response.inferenceSource.toString(),
+          )
         }
-        val response = selected.generateContent(prompt)
-        mapOf(
-          "text" to checkNotNull(response.text),
-          "modelName" to modelName,
-          "inferenceSource" to response.inferenceSource?.toString(),
-        )
+      } catch (_: TimeoutCancellationException) {
+        error("ANCHOR_NANO_TIMEOUT")
       }
     }
 
     AsyncFunction("applyCheckIns") { rawSettings: String ->
       CheckIns.apply(checkNotNull(appContext.reactContext), rawSettings)
+    }
+
+    AsyncFunction("replaceConfirmedVisitReminders") { rawVisits: String ->
+      VisitReminders.replace(checkNotNull(appContext.reactContext), rawVisits)
     }
 
     AsyncFunction("scheduleTestCheckIn") {
@@ -99,8 +156,20 @@ class AnchorNativeModule : Module() {
       Unit
     }
 
-    OnCreate { appContext.reactContext?.let(CheckIns::reconcile) }
-    OnActivityEntersBackground { main.post { speech.stop() } }
-    OnDestroy { main.post { speech.close() } }
+    OnCreate {
+      appContext.reactContext?.let { context ->
+        CheckIns.reconcile(context)
+        VisitReminders.restore(context)
+      }
+    }
+    OnActivityEntersBackground {
+      wake.stop()
+      main.post { speech.stop() }
+    }
+    OnDestroy {
+      stopSharedWatch?.invoke()
+      wake.close()
+      main.post { speech.close() }
+    }
   }
 }
