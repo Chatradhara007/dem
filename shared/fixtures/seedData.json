@@ -1,0 +1,33 @@
+{
+  "_note": "Fictional fixture data only. Owner: Role 2 (engine fixtures) + Role 1 (seed script). Relative dates are resolved at load time.",
+  "circleId": "demo-circle-1",
+  "zone": "Asia/Kolkata",
+  "members": [
+    { "uid": "demo-rama", "role": "diarist", "displayName": "Rama", "email": "diarist@anchor-demo.test" },
+    { "uid": "demo-anya", "role": "contributor", "displayName": "Anya", "email": "guardian@anchor-demo.test" }
+  ],
+  "entities": [
+    { "id": "item-glasses", "displayName": "glasses", "kind": "item", "aliases": ["spectacles", "specs", "reading glasses"] },
+    { "id": "item-keys", "displayName": "house keys", "kind": "item", "aliases": ["keys"] },
+    { "id": "person-anya", "displayName": "Anya", "kind": "person", "aliases": ["Anu"], "relationship": "granddaughter" }
+  ],
+  "diary": [
+    { "id": "entry-1", "text": "My glasses are in the blue case.", "dayOffset": -1, "eventDayOffset": -1, "entityId": "item-glasses", "location": "in the blue case" },
+    { "id": "entry-2", "text": "I put my glasses in the handbag.", "dayOffset": 0, "eventDayOffset": 0, "entityId": "item-glasses", "location": "in the handbag" },
+    { "id": "entry-3", "text": "Yesterday the glasses were in the case.", "dayOffset": 0, "eventDayOffset": -1, "entityId": "item-glasses", "location": "in the case", "_note": "Recorded later but describes yesterday: must not override the handbag" }
+  ],
+  "sharedMemories": [
+    { "id": "mem-1", "authorId": "demo-anya", "authorName": "Anya", "recipientId": "demo-rama", "category": "person", "value": "Anya is your granddaughter. She studies in Pune and calls on Sundays.", "photoUrl": "/photos/anya.svg", "approvalStatus": "approved", "revision": 2 }
+  ],
+  "checkInPreference": {
+    "recipientId": "demo-rama",
+    "mode": "fixed",
+    "times": ["10:00", "17:00"],
+    "quietHours": { "start": "21:00", "end": "07:00" },
+    "zone": "Asia/Kolkata",
+    "enabled": true,
+    "revision": 1,
+    "updatedBy": "demo-anya"
+  },
+  "familyMessage": "I might visit Sunday after lunch. I will confirm the time tomorrow."
+}
