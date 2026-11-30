@@ -3323,3 +3323,54 @@ table.log td {
   background: color-mix(in srgb, var(--accent, #a9472b) 12%, transparent);
 }
 .ai-tag.off { color: var(--muted, #6b5d55); background: color-mix(in srgb, currentColor 8%, transparent); font-weight: 500; white-space: normal; }
+.person-big .pb-src { font-size: 0.85rem; color: var(--muted, #6b5d55); margin: 0; }
+
+/* ---------- My people: tools, add form, family tree ---------- */
+.people-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 18px; }
+.people-tools .people-hint { flex-basis: 100%; margin: 0; color: var(--muted, #6b5d55); font-size: 1rem; }
+.seg { display: inline-flex; border: 2px solid var(--line, #e3d6c8); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--ink, #2b211c); padding: 10px 18px; font-weight: 600; min-height: 48px; }
+.seg button.on { background: var(--accent, #a9472b); color: #fff; }
+.add-person { display: grid; gap: 12px; max-width: 560px; padding: 18px; margin-bottom: 18px; background: var(--card, #fffdf8); border-radius: 18px; box-shadow: 0 4px 18px rgb(0 0 0 / 6%); }
+.add-person label { display: grid; gap: 6px; font-weight: 600; }
+.tree { display: grid; gap: 22px; overflow-x: auto; padding-bottom: 8px; }
+.tree-family { position: relative; display: grid; gap: 34px; padding: 6px 4px 10px; min-width: min-content; }
+.tree-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.tree-lines path { fill: none; stroke: color-mix(in srgb, var(--accent, #a9472b) 55%, transparent); stroke-width: 2.5; }
+.tree-lines path.dashed { stroke-dasharray: 6 6; }
+.tree-row h3, .tree-circle h3 { margin: 0 0 10px; font-size: 0.95rem; font-weight: 600; color: var(--muted, #6b5d55); text-align: center; }
+.tree-nodes { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 22px; position: relative; z-index: 1; }
+.tree-node { display: grid; justify-items: center; gap: 4px; width: 132px; padding: 12px 8px; border: 0; border-radius: 18px; background: var(--card, #fffdf8); color: var(--ink, #2b211c); box-shadow: 0 3px 14px rgb(0 0 0 / 8%); cursor: pointer; font: inherit; }
+.tree-node:focus-visible { outline: 3px solid var(--accent, #a9472b); outline-offset: 3px; }
+.tree-node strong { font-size: 1.05rem; }
+.tree-node small { font-size: 0.85rem; color: var(--muted, #6b5d55); text-align: center; }
+.tree-node .tn-face, .tree-node img { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font-size: 1.6rem; font-weight: 700; background: color-mix(in srgb, var(--accent, #a9472b) 14%, #fff); color: var(--accent, #a9472b); object-fit: cover; }
+.tree-node.family .tn-face { background: color-mix(in srgb, #2f7d6d 16%, #fff); color: #2f7d6d; }
+.tree-node.me { cursor: default; background: var(--accent, #a9472b); color: #fff; box-shadow: 0 6px 22px color-mix(in srgb, var(--accent, #a9472b) 35%, transparent); }
+.tree-node.me small { color: #fff; opacity: 0.85; }
+.tree-node.me .tn-face { background: #fff; color: var(--accent, #a9472b); }
+.tree-circle { border-top: 2px dashed var(--line, #e3d6c8); padding-top: 16px; }
+.tree-node:not(.me):hover, .tree-node:not(.me):focus, .tree-node:not(.me):active { background: var(--card, #fffdf8); color: var(--ink, #2b211c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9472b) 45%, transparent), 0 3px 14px rgb(0 0 0 / 8%); }
+.tree-node:not(.me):hover small, .tree-node:not(.me):focus small { color: var(--muted, #6b5d55); }
+@media (max-width: 720px) {
+  .tree-nodes { flex-wrap: nowrap; justify-content: flex-start; gap: 12px; }
+  .tree-row h3 { text-align: left; }
+  .tree-family { padding-inline: 8px; }
+  .tree-node { width: 104px; padding: 10px 6px; }
+  .tree-node .tn-face, .tree-node img { width: 46px; height: 46px; font-size: 1.3rem; }
+  .tree-circle .tree-nodes { flex-wrap: wrap; }
+}
+/* ---------- About you ---------- */
+.about-me { background: var(--card, #fffdf8); border-radius: 22px; padding: 18px 20px; margin-bottom: 20px; box-shadow: 0 4px 18px rgb(0 0 0 / 6%); }
+.about-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.about-head .tn-face { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-size: 1.6rem; font-weight: 700; background: var(--accent, #a9472b); color: #fff; flex: none; }
+.about-head h2 { margin: 0; font-size: 1.35rem; }
+.about-head > div:nth-child(2) { flex: 1; min-width: 200px; }
+.about-sub { margin: 2px 0 0; color: var(--muted, #6b5d55); }
+.about-acts { display: flex; gap: 8px; }
+.about-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 22px; margin: 16px 0 0; }
+.about-list dt { font-size: 0.85rem; color: var(--muted, #6b5d55); font-weight: 600; }
+.about-list dd { margin: 2px 0 0; font-size: 1.05rem; }
+.about-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
+.about-form label { display: grid; gap: 6px; font-weight: 600; }
+.about-form .row { grid-column: 1 / -1; }

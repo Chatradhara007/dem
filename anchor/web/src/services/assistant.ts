@@ -8,6 +8,8 @@ import type { Lang } from "../i18n";
 import { respondIndic } from "./assistantIndic";
 import { formatTime12, todayInZone } from "./time";
 import { semanticOverride } from "./semantic";
+import { aboutLabel, loadAbout, type AboutField } from "./profile";
+import type { Person } from "./people";
 import type { Reasoned, Understood } from "./understand";
 import { detectIntentIndic } from "./assistantIndic";
 
@@ -44,6 +46,10 @@ export interface AssistantCtx {
   markDone(itemId: string): void;
   /** What an AI model understood this sentence to mean (see understand.ts). Slots win over rules. */
   understood?: Understood | null;
+  /** Re-read the diary at the start of a turn, so a note saved a moment ago is never missed. */
+  freshEntries?(): Promise<DiaryEntry[]>;
+  /** People Rama has told Anchor about (with her confirmation). */
+  people?: Person[];
   /** Ask an AI model to answer from Rama's own notes (on device; online only if allowed). */
   reason?(question: string): Promise<Reasoned | null>;
 }
@@ -61,6 +67,8 @@ export interface Reply {
   intent: Intent;
   /** Set when an AI model understood or answered this. */
   via?: "nano" | "cloud";
+  /** Something Anchor will only do after Rama says yes. */
+  confirm?: { type: "person"; name: string; relation: string; about?: string } | { type: "about"; field: import("./profile").AboutField; value: string };
 }
 
 export type Intent =
@@ -131,6 +139,7 @@ export function detectIntent(raw: string): Intent {
   if (/\b(help me find|looking for|search(ing)? for|can't find|cannot find|lost my|misplaced|find my)\b/.test(t) || (/\b(missing|gone)\b/.test(t) && ITEM_WORD.test(t)) || (/^(my |the )?\w+( \w+)?\?$/.test(raw.trim().toLowerCase()) && ITEM_WORD.test(t))) return "where";
   if (/\b(help me|i need help|i feel (lost|scared|confused|afraid|frightened)|i('m| am) (lost|confused|scared|worried|frightened|afraid)|where am i|who am i|i don't know where|i'm not sure where)\b/.test(t) || t === "help") return "help";
   if (/\b(what('s| is) my name|my name|where do i live|my address|how old am i)\b/.test(t) && q) return "self";
+  if (q && /\bmy (birthday|date of birth|address|blood group|doctor|allergies|emergency contact|phone number|medicines)\b|\bwhen was i born\b/.test(t) && !/\bwhere (is|are)\b/.test(t)) return "self";
   if (/^(please )?(call|phone|ring|dial)\b(?!'s| is| was| are)/.test(t) || /^(can|could|would|will) you (please )?(call|phone|ring|dial)\b/.test(t) || /\b(talk to|speak to|speak with|call) (\w+)\b/.test(t) && /\b(want|like|can i|could i|let me|please)\b/.test(t)) return "call";
   if (/^(i have (a |an )?(headache|fever|cough|cold|pain|stomach ?ache|back ?ache|toothache)|my \w+ (hurts|is hurting|aches)|i('m| am) not feeling well)\b/.test(t)) return "feeling";
   if (/^(i (feel|am feeling)|i'm feeling|i'm (lonely|sad|hungry|tired|thirsty|bored|cold|hot|sleepy|in pain|unwell|sick|upset|happy)|i am (lonely|sad|hungry|tired|thirsty|bored|cold|hot|sleepy|unwell|sick|upset|happy))\b/.test(t) || /^what should i (eat|have)\b/.test(t))
@@ -575,7 +584,12 @@ async function respondEn(raw: string, ctx: AssistantCtx): Promise<Reply> {
 
     case "self": {
       if (/\bname\b/.test(clean(raw))) return { intent, text: `Your name is ${name}.` };
-      return { intent, text: "I don't have that written down yet. Your family can add it to your memory book." };
+      const me = loadAbout(ctx.uid);
+      const t = clean(raw);
+      const field: AboutField | undefined =
+        /birthday|born/.test(t) ? "birthday" : /live|address|home/.test(t) ? "address" : /phone|number/.test(t) ? "phone" : /doctor/.test(t) ? "doctor" : /medicine|tablet|pill/.test(t) ? "medicines" : /allerg/.test(t) ? "allergies" : /blood/.test(t) ? "blood_group" : /emergency/.test(t) ? "emergency" : undefined;
+      if (field && me[field]) return { intent, text: `${aboutLabel(field)}: ${me[field]}.` };
+      return { intent, text: "I don't have that written down yet. Your family can add it under About you, in My people." };
     }
 
     case "tomorrow":

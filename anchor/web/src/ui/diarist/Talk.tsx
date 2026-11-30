@@ -7,7 +7,9 @@ import type { Entity, Member } from "@contracts";
 import type { EntityCandidate } from "../../services";
 import { respond, type AssistantCtx, type Reply } from "../../services/assistant";
 import { aiProblem, answerFromNotes, nanoPrepare, nanoStatus, understand } from "../../services/understand";
-import { agentRespond } from "../../services/agent";
+import { agentRespond, agentWarm, instantAnswer } from "../../services/agent";
+import { loadPeople, spotPerson, upsertPerson, yesNo } from "../../services/people";
+import { aboutLabel, setAbout } from "../../services/profile";
 import { guessItem, guessLocation, guessWhen, matchEntities } from "../../services/localDiary";
 import {
   canListenOnline,
@@ -75,6 +77,12 @@ export default function Talk({ ask, listen }: { ask?: string; listen?: boolean }
   const handle = useRef<ListenHandle | null>(null);
   const heard = useRef("");
   const lastReply = useRef<string | undefined>(undefined);
+  const noAiNeeded = useRef(false);
+  const confirmWait = useRef<Reply["confirm"] | null>(null);
+  // Always the newest data: a voice conversation runs across many renders, and an old snapshot
+  // made Anchor answer from notes that had already changed.
+  const liveData = useRef({ day, entries, entities, proposals, familyMemories, members });
+  liveData.current = { day, entries, entities, proposals, familyMemories, members };
   const pending = useRef<{ title: string; date: string } | null>(null);
   const turns = useRef(0);
   const conversing = useRef(false);
@@ -117,6 +125,7 @@ export default function Talk({ ask, listen }: { ask?: string; listen?: boolean }
   const add = (m: Omit<Msg, "id">) => setMsgs((xs) => [...xs, { ...m, id: `${Date.now()}-${Math.random()}` }]);
 
   async function remember(text: string, inputMode: "voice" | "typed") {
+    const { entities } = liveData.current;
     const parsed = await backend.ai.parsePrivateCapture(text, candidatesOf(entities)).catch(() => null);
     const location = parsed?.locationValue || guessLocation(text);
     const mention = parsed?.entityMention || guessItem(text);
@@ -151,22 +160,71 @@ export default function Talk({ ask, listen }: { ask?: string; listen?: boolean }
   }
 
   async function think(text: string, inputMode: "voice" | "typed"): Promise<Reply> {
+    noAiNeeded.current = false;
+    // Waiting for a yes/no (e.g. "Shall I add Rakshit to your people?").
+    const waiting = confirmWait.current;
+    confirmWait.current = null;
+    if (waiting) {
+      const yn = yesNo(text);
+      if (yn) {
+        noAiNeeded.current = true;
+        if (yn === "no") {
+          return { intent: "cancel", text: lang === "hi" ? "ठीक है, मैंने नहीं जोड़ा।" : lang === "te" ? "సరే, చేర్చలేదు." : `Okay, ${user.displayName}, I won't save that.` };
+        }
+        if (waiting.type === "about") {
+          setAbout(user.uid, waiting.field, waiting.value);
+          const { entry } = await diary.saveCapture({ text: `My ${aboutLabel(waiting.field).toLowerCase()}: ${waiting.value}`, inputMode, location: "", when: "now", zone });
+          await reload();
+          return {
+            intent: "remember",
+            text: lang === "hi" ? `याद रख लिया: ${aboutLabel(waiting.field)} — ${waiting.value}।` : lang === "te" ? `గుర్తుంచుకున్నాను: ${aboutLabel(waiting.field)} — ${waiting.value}.` : `Done. I'll remember your ${aboutLabel(waiting.field).toLowerCase()}: ${waiting.value}.`,
+            entryId: entry.id,
+            action: { type: "open", screen: "people" },
+          };
+        }
+        upsertPerson(user.uid, waiting);
+        const { entry } = await diary.saveCapture({ text: `${waiting.name} is ${waiting.relation.replace(/^your\b/i, "my")}${waiting.about ? `. ${waiting.about}` : ""}`, inputMode, location: "", when: "now", zone });
+        await reload();
+        return {
+          intent: "remember",
+          text: lang === "hi" ? `जोड़ दिया: ${waiting.name}, ${waiting.relation}।` : lang === "te" ? `చేర్చాను: ${waiting.name}, ${waiting.relation}.` : `Done. ${waiting.name}, ${waiting.relation}, is now in your family tree.`,
+          entryId: entry.id,
+          action: { type: "open", screen: "people" },
+        };
+      }
+    }
     const ctx = makeCtx(text, inputMode);
     // 1. The AI agent: Gemini Nano on this computer, else Gemini online. It reads the conversation,
     //    the day and the relevant notes, writes the reply and chooses actions (checked by the app).
     const past = msgs.slice(-8);
     if (past.length && past[past.length - 1].who === "me" && past[past.length - 1].text === text) past.pop();
     const history = past.map((m) => ({ who: m.who, text: m.text }));
+    // The clock answers "what time / what day is it" exactly and instantly.
+    const instant = await instantAnswer(text, ctx).catch(() => null);
+    if (instant) { noAiNeeded.current = true; return instant; }
     const ai = await agentRespond(text, ctx, history).catch((e) => { console.warn("[anchor] agent", e); return null; });
-    if (ai) { console.info("[anchor] AI reply via", ai.via, ai); return ai; }
+    if (ai) {
+      console.info("[anchor] AI reply via", ai.via, ai);
+      if (ai.confirm) confirmWait.current = ai.confirm;
+      return ai;
+    }
     // 2. No model answered in time: the offline engine (rules + meaning matcher) still helps.
     console.info("[anchor] no AI model answered, using the offline engine");
     const understood = text.split(/\s+/).length <= 2 || pending.current ? null : await understand(text, lang, zone).catch(() => null);
-    return respond(text, { ...ctx, understood });
+    const offline = await respond(text, { ...ctx, understood });
+    const spotted = lang === "en" ? spotPerson(text) : null;
+    if (spotted && !(ctx.people ?? []).some((p) => p.name.toLowerCase() === spotted.name.toLowerCase())) {
+      confirmWait.current = { type: "person" as const, ...spotted };
+      return { ...offline, intent: "remember", text: `Shall I add ${spotted.name} to your people, as ${spotted.relation}? Please say yes or no.` };
+    }
+    return offline;
   }
 
   function makeCtx(text: string, inputMode: "voice" | "typed"): AssistantCtx {
+    const { day, entries, entities, proposals, familyMemories, members } = liveData.current;
     return {
+      freshEntries: () => diary.listEntries(),
+      people: loadPeople(user.uid),
       lang,
       name: user.displayName,
       uid: user.uid,
@@ -253,7 +311,7 @@ export default function Talk({ ask, listen }: { ask?: string; listen?: boolean }
     }
     if (!alive.current) return;
     lastReply.current = reply.note ? `${reply.text} ${reply.note}` : reply.text;
-    add({ who: "anchor", text: reply.text, note: reply.note, entryId: reply.entryId, via: reply.via, why: reply.via ? undefined : aiProblem() || "No AI model answered.", open: reply.action?.type === "open" ? reply.action.screen : undefined });
+    add({ who: "anchor", text: reply.text, note: reply.note, entryId: reply.entryId, via: reply.via, why: reply.via || noAiNeeded.current ? undefined : aiProblem() || "No AI model answered.", open: reply.action?.type === "open" ? reply.action.screen : undefined });
     setState("speaking");
     await speak(lastReply.current, { id: "talk" });
     if (!alive.current) return;
@@ -335,6 +393,12 @@ export default function Talk({ ask, listen }: { ask?: string; listen?: boolean }
       }
     }
   }
+
+  // Let Gemini Nano read Anchor's instructions as soon as Talk opens.
+  useEffect(() => {
+    agentWarm(makeCtx("", "typed"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
 
   async function tapMic() {
     // Chrome only downloads Gemini Nano after a tap: use this one.

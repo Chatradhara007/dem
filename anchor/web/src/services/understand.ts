@@ -228,7 +228,7 @@ type LMSession = {
   clone?(): Promise<LMSession>;
   destroy?(): void;
   // Chrome renamed these over time; support both.
-  contextWindow?: number; inputQuota?: number;
+  contextWindow?: number; inputQuota?: number; contextUsage?: number; inputUsage?: number;
   measureContextUsage?(t: string, o?: unknown): Promise<number>; measureInputUsage?(t: string, o?: unknown): Promise<number>;
 };
 type LMApi = { availability(o?: unknown): Promise<string>; create(o?: unknown): Promise<LMSession> };
@@ -286,9 +286,9 @@ async function nanoSession(): Promise<LMSession | null> {
 
 /** Pick the longest prompt that fits Nano's context window (prompts are ordered longest first). */
 async function fitting(session: LMSession, texts: string[], schema: object): Promise<string | null> {
-  const win = session.contextWindow ?? session.inputQuota;
+  const win = (session.contextWindow ?? session.inputQuota ?? 0) - (session.contextUsage ?? session.inputUsage ?? 0);
   const measure = session.measureContextUsage ?? session.measureInputUsage;
-  if (!win || !measure) return texts[0];
+  if (!win || win <= 0 || !measure) return texts[0];
   for (const t of texts) {
     try {
       const used = await measure.call(session, t, { responseConstraint: schema, omitResponseConstraintInput: true });
@@ -299,8 +299,32 @@ async function fitting(session: LMSession, texts: string[], schema: object): Pro
   return null;
 }
 
-async function nanoPrompt(textOrList: string | string[], schema: object): Promise<unknown> {
-  const session = await nanoSession();
+// Sessions that have already read a fixed system prompt. Cloning one keeps what it has read,
+// so each turn only processes the new part. This is what makes Nano fast enough to talk to.
+const nanoSystems = new Map<string, Promise<LMSession | null>>();
+function nanoBaseFor(system: string): Promise<LMSession | null> {
+  let p = nanoSystems.get(system);
+  if (!p) {
+    p = lm()!
+      .create({ ...LANG_OPTS, initialPrompts: [{ role: "system", content: system }] })
+      .catch((e: Error) => { problem(`Gemini Nano couldn't start: ${e.name}: ${e.message}`); nanoSystems.delete(system); return null; });
+    nanoSystems.set(system, p);
+    if (nanoSystems.size > 4) nanoSystems.delete(nanoSystems.keys().next().value!);
+  }
+  return p;
+}
+/** Let Nano read Anchor's instructions ahead of time (call when Talk opens). */
+export async function nanoWarm(system: string): Promise<void> {
+  if (await nanoReady()) await nanoBaseFor(system);
+}
+
+async function nanoPrompt(textOrList: string | string[], schema: object, system?: string): Promise<unknown> {
+  let session: LMSession | null;
+  if (system) {
+    const base = await nanoBaseFor(system);
+    session = base ? (base.clone ? await base.clone().catch(() => null) : null) : null;
+    if (!session) return null;
+  } else session = await nanoSession();
   if (!session) return null;
   const text = await fitting(session, Array.isArray(textOrList) ? textOrList : [textOrList], schema);
   if (!text) return null;
@@ -314,7 +338,8 @@ async function nanoPrompt(textOrList: string | string[], schema: object): Promis
     nanoBase = null;
     return null;
   } finally {
-    nanoBase?.then((b) => { if (b && session !== b) session.destroy?.(); });
+    if (system) session.destroy?.();
+    else nanoBase?.then((b) => { if (b && session !== b) session.destroy?.(); });
   }
 }
 
@@ -354,29 +379,42 @@ async function viaNano(text: string, zone: string, now: Date): Promise<unknown> 
 
 // ---------------- 2. Cloud Gemini (opt-in) ----------------
 const firebaseModules = import.meta.glob("../firebase/init.ts");
-let cloudModel: Promise<{ generateContent(p: string): Promise<{ response: { text(): string } }> } | null> | null = null;
+type CloudModel = { generateContent(p: string): Promise<{ response: { text(): string } }> };
+let cloudModel: Promise<CloudModel | null> | null = null;
+const cloudModels = new Map<string, Promise<CloudModel | null>>();
 
-async function getCloudModel() {
+/** Your chosen model first; if Google says it's overloaded, these step in. */
+export function cloudModelChain(): string[] {
+  // Flash-Lite first: it answers in a second or two. A slower model only if you picked one.
+  const chosen = (import.meta.env?.VITE_CLOUD_MODEL as string | undefined) || "gemini-3.5-flash-lite";
+  return [...new Set(["gemini-3.5-flash-lite", chosen, "gemini-3.5-flash"])];
+}
+let lowThinking = true; // switched off automatically if a model refuses the setting
+
+async function getCloudModel(name?: string): Promise<CloudModel | null> {
   // Browser tests put a stand-in model here; the real app never sets it.
   const stand = (globalThis as unknown as { __anchorTestCloud?: Awaited<typeof cloudModel> }).__anchorTestCloud;
   if (stand) return stand;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
   const load = firebaseModules["../firebase/init.ts"];
-  if (!load) return null;
-  cloudModel ??= (async () => {
+  if (!load) { problem("Gemini online: src/firebase/init.ts is missing."); return null; }
+  const model = name ?? cloudModelChain()[0];
+  if (!cloudModels.has(model)) cloudModels.set(model, (async () => {
     try {
       const [{ ai }, fai] = (await Promise.all([load(), import("firebase/ai")])) as [{ ai: unknown }, typeof import("firebase/ai")];
-      const model = (import.meta.env?.VITE_CLOUD_MODEL as string | undefined) || "gemini-3.5-flash-lite";
-      return fai.getGenerativeModel(ai as never, {
-        mode: fai.InferenceMode.ONLY_IN_CLOUD,
-        inCloudParams: { model, generationConfig: { temperature: 0.1, responseMimeType: "application/json" } },
-      } as never) as never;
-    } catch {
+      // Plain cloud model: works in every firebase/ai version (no hybrid "mode" needed here,
+      // because Anchor itself decides when to use Nano and when to go online).
+      // Low thinking: a talking companion needs a quick answer, not long deliberation.
+      const thinking = lowThinking ? { thinkingConfig: { thinkingLevel: (fai as unknown as { ThinkingLevel?: { LOW?: string } }).ThinkingLevel?.LOW ?? "LOW" } } : {};
+      return fai.getGenerativeModel(ai as never, { model, generationConfig: { temperature: 0.2, responseMimeType: "application/json", ...thinking } } as never) as never;
+    } catch (e) {
+      problem(`Gemini online couldn't start: ${(e as Error).message}`);
       return null;
     }
-  })();
-  const m = await cloudModel;
-  if (!m) cloudModel = null;
+  })());
+  const m = await cloudModels.get(model)!;
+  if (!m) cloudModels.delete(model);
+  void cloudModel;
   return m;
 }
 
@@ -389,10 +427,10 @@ async function viaCloud(text: string, lang: Lang, zone: string, now: Date): Prom
 }
 
 /** Gemini Nano only (English). Tries the prompts longest-first and uses the first that fits. */
-export async function nanoJson(texts: string[], schema: object, timeoutMs: number): Promise<unknown> {
+export async function nanoJson(texts: string[], schema: object, timeoutMs: number, system?: string): Promise<unknown> {
   if (!(await nanoReady())) return null;
   const t0 = Date.now();
-  const r = await withTimeout(nanoPrompt(texts, schema), timeoutMs);
+  const r = await withTimeout(nanoPrompt(texts, schema, system), timeoutMs);
   if (r) return r;
   if (Date.now() - t0 >= timeoutMs - 100) { problem(`Gemini Nano took longer than ${timeoutMs / 1000} s`); nanoOk = false; nanoReadyAt = Date.now() + 30_000; }
   return null;
@@ -400,17 +438,32 @@ export async function nanoJson(texts: string[], schema: object, timeoutMs: numbe
 
 /** Gemini online via Firebase AI Logic. */
 export async function cloudJson(text: string, timeoutMs: number): Promise<unknown> {
-  const m = await getCloudModel();
-  if (!m) { problem("Gemini online isn't connected: check the Firebase settings in .env.local (and App Check)."); return null; }
-  const r = await withTimeout(
-    m.generateContent(text).then((x) => parseJson(x.response.text())).catch((e: Error) => { problem(`Gemini online failed: ${e.message}`); return null; }),
-    timeoutMs,
-  );
-  if (!r && !lastProblem.startsWith("Gemini online")) problem(`Gemini online didn't answer within ${timeoutMs / 1000} s.`);
-  return r;
+  const deadline = Date.now() + timeoutMs;
+  for (const name of cloudModelChain()) {
+    const m = await getCloudModel(name);
+    if (!m) { if (!lastProblem.startsWith("Gemini online")) problem("Gemini online isn't connected: check the Firebase settings in .env.local (and App Check)."); return null; }
+    let busy = false;
+    const r = await withTimeout(
+      m.generateContent(text).then((x) => parseJson(x.response.text())).catch((e: Error) => {
+        if (lowThinking && /thinking/i.test(e.message)) { lowThinking = false; cloudModels.clear(); busy = true; }
+        else busy = /\b(500|503|429)\b|high demand|overloaded|unavailable|exhausted/i.test(e.message);
+        problem(`Gemini online (${name}) failed: ${e.message}`);
+        return null;
+      }),
+      // Each model gets a fair slot; a model that hangs is swapped for the next one.
+      Math.max(2000, Math.min(8000, deadline - Date.now())),
+    );
+    if (r) return r;
+    if (Date.now() >= deadline) break;
+    if (!busy) console.info(`[anchor] ${name} was slow, trying the next model`);
+    console.info(`[anchor] ${name} is busy, trying the next model`);
+  }
+  if (!lastProblem.startsWith("Gemini online")) problem(`Gemini online didn't answer within ${timeoutMs / 1000} s.`);
+  return null;
 }
 
 export function noteProblem(msg: string) { problem(msg); }
+export async function isNanoReady(): Promise<boolean> { return nanoReady(); }
 export function clearProblem() { lastProblem = ""; }
 
 /** Run one prompt that must return JSON: Gemini Nano on this device first (English), then Gemini online. */
