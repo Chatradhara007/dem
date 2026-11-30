@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Illustration of a young woman">
+  <rect width="120" height="120" rx="16" fill="#e3eff8"/>
+  <circle cx="60" cy="50" r="24" fill="#c98f6b"/>
+  <path d="M34 48c0-18 12-28 26-28s26 10 26 28c-6-8-14-12-26-12s-20 4-26 12z" fill="#3b2a20"/>
+  <path d="M22 112c4-22 20-32 38-32s34 10 38 32z" fill="#2f6f9f"/>
+  <circle cx="51" cy="52" r="2.5" fill="#1d232b"/>
+  <circle cx="69" cy="52" r="2.5" fill="#1d232b"/>
+  <path d="M52 62c4 4 12 4 16 0" stroke="#1d232b" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+</svg>

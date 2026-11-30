@@ -3,8 +3,8 @@
   "circleId": "demo-circle-1",
   "zone": "Asia/Kolkata",
   "members": [
-    { "uid": "demo-rama", "role": "diarist", "displayName": "Rama", "email": "rama@anchor-demo.test" },
-    { "uid": "demo-anya", "role": "contributor", "displayName": "Anya", "email": "anya@anchor-demo.test" }
+    { "uid": "demo-rama", "role": "diarist", "displayName": "Rama", "email": "diarist@anchor-demo.test" },
+    { "uid": "demo-anya", "role": "contributor", "displayName": "Anya", "email": "guardian@anchor-demo.test" }
   ],
   "entities": [
     { "id": "item-glasses", "displayName": "glasses", "kind": "item", "aliases": ["spectacles", "specs", "reading glasses"] },
