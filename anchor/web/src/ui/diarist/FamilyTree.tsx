@@ -46,7 +46,7 @@ function layout(people: TreePerson[]): Node[] {
   return people.map((p) => resolve(p));
 }
 
-export default function FamilyTree({ me, people }: { me: string; people: TreePerson[] }) {
+export default function FamilyTree({ me, people, onPick, picked }: { me: string; people: TreePerson[]; onPick?: (p: TreePerson) => void; picked?: string | null }) {
   const nodes = layout(people);
   const family = nodes.filter((n) => !n.circle);
   const circle = nodes.filter((n) => n.circle);
@@ -89,11 +89,11 @@ export default function FamilyTree({ me, people }: { me: string; people: TreePer
     ro.observe(el);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people.map((p) => p.key + p.relation).join("|")]);
+  }, [people.map((p) => p.key + p.name + p.relation).join("|")]);
 
   const say = (n: TreePerson) => speak(`${n.name} is ${n.relation}.${n.about ? ` ${n.about}.` : ""}`, { id: `tree-${n.key}` });
   const card = (n: Node) => (
-    <button key={n.key} type="button" className={`tree-node ${n.source}`} data-node={n.key} onClick={() => say(n)} aria-label={`${n.name}, ${n.relation}. Tap to hear.`}>
+    <button key={n.key} type="button" className={`tree-node ${n.source}${picked === n.key ? " picked" : ""}`} data-node={n.key} onClick={() => (onPick ? onPick(n) : say(n))} aria-label={`${n.name}, ${n.relation}. Tap to see, edit or remove.`} aria-pressed={picked === n.key}>
       {n.photo ? <img src={n.photo} alt="" /> : <span className="tn-face">{n.name.replace(/^(Dr|Mrs|Mr|Ms)\.?\s+/i, "")[0]}</span>}
       <strong>{n.name}</strong>
       <small>{relationCore(n.relation)}</small>

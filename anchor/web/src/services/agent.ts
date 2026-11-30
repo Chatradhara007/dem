@@ -325,7 +325,7 @@ export async function agentRespond(raw: string, ctx: AssistantCtx, history: Turn
   const nanoOn = lang === "en" && (await isNanoReady());
   const cloudOn = cloudUnderstandingAllowed();
   if (!nanoOn && !cloudOn) {
-    noteProblem(lang === "en" ? "Gemini Nano isn't ready and Gemini online is switched off." : "Hindi and Telugu need Gemini online (Settings), because Gemini Nano doesn't speak them.");
+    noteProblem(lang === "en" ? "Gemini Nano isn't available on this computer, and Gemini online is switched off (turn it on in Settings)." : "Hindi and Telugu need Gemini online (Settings), because Gemini Nano doesn't speak them.");
     return null;
   }
   type Out = { json: unknown; source: "nano" | "cloud" } | null;

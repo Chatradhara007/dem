@@ -631,11 +631,23 @@ async function respondEn(raw: string, ctx: AssistantCtx): Promise<Reply> {
       const asked = (u?.person ? u.person.toLowerCase() : t.replace(/^(remind me )?(who('s| is)|tell me about)\s+/, "").replace(/\b(who('s| is) (that|she|he))\b/, "").replace(/[?\-]/g, "").trim());
       if (/\b(my )?family\b/.test(asked)) {
         const lines = familyNames.map((n) => ctx.family.find((f) => f.value.toLowerCase().includes(n.toLowerCase()))?.value.split(/(?<=\.)\s/)[0] ?? `${n} is part of your family.`);
+        const own = (ctx.people ?? []).filter((x) => !familyNames.some((n) => n.toLowerCase() === x.name.toLowerCase()) && !/friend|neighbou?r|doctor|nurse|carer|helper/i.test(x.relation));
+        if (own.length) lines.push(...own.slice(0, 8).map((x) => `${x.name} is ${x.relation}.`));
         return lines.length
           ? { intent, text: lines.join(" "), action: { type: "open", screen: "people" } }
           : { intent, text: "Your family hasn't added themselves yet." };
       }
       const rel = asked.replace(/^my\s+/, "");
+      // People Rama added herself (My People, or "Rakshit is my aunt's son") count first: they are the newest.
+      const ppl = ctx.people ?? [];
+      const sayP = (x: Person) => `${x.name} is ${x.relation}.${x.about ? ` ${x.about.replace(/\.?$/, ".")}` : ""}`;
+      if (/^my\s+/.test(asked)) {
+        const hits = ppl.filter((x) => x.relation.replace(/^(your|my)\s+/i, "").toLowerCase() === rel || x.relation.replace(/^(your|my)\s+/i, "").toLowerCase() === rel.replace(/s$/, ""));
+        if (hits.length) return { intent, text: hits.slice(0, 3).map(sayP).join(" "), action: { type: "open", screen: "people" } };
+      } else {
+        const hit = ppl.find((x) => asked === x.name.toLowerCase() || new RegExp(`\\b${esc(x.name.toLowerCase())}\\b`).test(asked) || (asked.length > 2 && x.name.toLowerCase().split(/\s+/).includes(asked)));
+        if (hit) return { intent, text: sayP(hit), action: { type: "open", screen: "people" } };
+      }
       if (/^my\s+/.test(asked)) {
         const byRel = ctx.family.find((f) => new RegExp(`\\b${esc(rel)}\\b`, "i").test(f.value));
         const ent = ctx.entities.find((e) => e.kind === "person" && e.relationship?.toLowerCase() === rel);

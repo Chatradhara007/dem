@@ -78,6 +78,7 @@ export default function Talk({ ask, listen }: { ask?: string; listen?: boolean }
   const heard = useRef("");
   const lastReply = useRef<string | undefined>(undefined);
   const noAiNeeded = useRef(false);
+  const whyNoAi = useRef("");
   const confirmWait = useRef<Reply["confirm"] | null>(null);
   // Always the newest data: a voice conversation runs across many renders, and an old snapshot
   // made Anchor answer from notes that had already changed.
@@ -161,6 +162,7 @@ export default function Talk({ ask, listen }: { ask?: string; listen?: boolean }
 
   async function think(text: string, inputMode: "voice" | "typed"): Promise<Reply> {
     noAiNeeded.current = false;
+    whyNoAi.current = "";
     // Waiting for a yes/no (e.g. "Shall I add Rakshit to your people?").
     const waiting = confirmWait.current;
     confirmWait.current = null;
@@ -209,7 +211,9 @@ export default function Talk({ ask, listen }: { ask?: string; listen?: boolean }
       return ai;
     }
     // 2. No model answered in time: the offline engine (rules + meaning matcher) still helps.
-    console.info("[anchor] no AI model answered, using the offline engine");
+    // Keep the real reason now: the offline step below may check Nano again and overwrite it.
+    whyNoAi.current = aiProblem() || "No AI model answered.";
+    console.info("[anchor] no AI model answered, using the offline engine:", whyNoAi.current);
     const understood = text.split(/\s+/).length <= 2 || pending.current ? null : await understand(text, lang, zone).catch(() => null);
     const offline = await respond(text, { ...ctx, understood });
     const spotted = lang === "en" ? spotPerson(text) : null;
@@ -311,7 +315,7 @@ export default function Talk({ ask, listen }: { ask?: string; listen?: boolean }
     }
     if (!alive.current) return;
     lastReply.current = reply.note ? `${reply.text} ${reply.note}` : reply.text;
-    add({ who: "anchor", text: reply.text, note: reply.note, entryId: reply.entryId, via: reply.via, why: reply.via || noAiNeeded.current ? undefined : aiProblem() || "No AI model answered.", open: reply.action?.type === "open" ? reply.action.screen : undefined });
+    add({ who: "anchor", text: reply.text, note: reply.note, entryId: reply.entryId, via: reply.via, why: reply.via || noAiNeeded.current ? undefined : whyNoAi.current || aiProblem() || "No AI model answered.", open: reply.action?.type === "open" ? reply.action.screen : undefined });
     setState("speaking");
     await speak(lastReply.current, { id: "talk" });
     if (!alive.current) return;

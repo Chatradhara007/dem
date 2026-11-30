@@ -3374,3 +3374,18 @@ table.log td {
 .about-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
 .about-form label { display: grid; gap: 6px; font-weight: 600; }
 .about-form .row { grid-column: 1 / -1; }
+
+/* My People: tap a person to hear, edit, add a relative or remove */
+.tree-node.picked { outline: 3px solid var(--accent, #a9472b); outline-offset: 3px; transform: translateY(-2px); }
+.tree-node { transition: transform .15s ease, box-shadow .15s ease; }
+.tree-node:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgb(0 0 0 / 12%); }
+.person-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; padding: 16px 18px; margin: 0 0 18px; background: var(--card, #fffdf8); border-radius: 18px; box-shadow: 0 4px 18px rgb(0 0 0 / 8%); border-left: 6px solid var(--accent, #a9472b); }
+.person-panel .pb-photo { width: 64px; height: 64px; font-size: 1.7rem; flex: none; }
+.person-panel .pp-text { flex: 1 1 220px; min-width: 0; }
+.person-panel h3 { margin: 0 0 4px; font-size: 1.4rem; }
+.person-panel p { margin: 0; }
+.person-panel .pp-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.add-person .ap-title { margin: 0; font-size: 1.25rem; }
+.people-flash { margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, #2f7d6d 14%, #fff); color: #1f5a4e; font-weight: 600; }
+button.danger { color: #b3261e; }
+@media (max-width: 600px) { .person-panel .pp-acts button { flex: 1 1 45%; } }

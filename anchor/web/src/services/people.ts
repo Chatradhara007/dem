@@ -43,6 +43,28 @@ export function upsertPerson(uid: string, p: { name: string; relation: string; a
   return person;
 }
 
+/** Change a person's name, relation or note. A rename also fixes links like "Ravi's son". */
+export function updatePerson(uid: string, id: string, patch: { name?: string; relation?: string; about?: string }): Person | undefined {
+  const list = loadPeople(uid);
+  const old = list.find((p) => p.id === id);
+  if (!old) return undefined;
+  const name = patch.name?.trim() ? patch.name.trim().replace(/^\w/, (c) => c.toUpperCase()).slice(0, 40) : old.name;
+  const next: Person = {
+    ...old,
+    name,
+    relation: patch.relation?.trim() ? patch.relation.trim().slice(0, 80) : old.relation,
+    about: patch.about === undefined ? old.about : patch.about.trim().slice(0, 160) || undefined,
+  };
+  const esc = old.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const renamed = !same(old.name, name);
+  save(uid, list.map((p) => {
+    if (p.id === id) return next;
+    if (renamed) return { ...p, relation: p.relation.replace(new RegExp(`^(your\\s+)?${esc}(['’]s\\b)`, "i"), `$1${name}$2`) };
+    return p;
+  }));
+  return next;
+}
+
 export function removePerson(uid: string, id: string) {
   save(uid, loadPeople(uid).filter((p) => p.id !== id));
 }
