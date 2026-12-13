@@ -4,10 +4,9 @@
 
 Built for the Firebase **#BuildHybridAI** hackathon.
 
-- **Live web app:** _add deployed link_
-- **Demo video:** _add YouTube link_
-- **Android APK:** _add release link_
-
+- **Live web app:** [WebApp](https://storyforge-f5304.web.app/)
+- **Demo video:** [YouTube](https://youtu.be/oEboAHOvtpY)
+- **Android APK:** [Android](https://github.com/Chatradhara007/dem/releases/tag/v1.0.0)
 ---
 
 ## Why
